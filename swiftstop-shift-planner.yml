@@ -1,0 +1,325 @@
+# SwiftStop Shift Planner — Frank's own Dify workflow (personal part).
+# Start -> Shift planner engine (Python code node) -> Shift briefing (LLM) -> Briefing (Answer)
+# Import in Dify: Studio -> Create App -> Import DSL. Then select your model, Publish, create an app- key.
+version: 0.6.0
+kind: app
+app:
+  name: SwiftStop Shift Planner
+  mode: advanced-chat
+  icon: 🗓️
+  icon_type: emoji
+  icon_background: '#FEF3C7'
+  description: 'Frank''s workflow: reads the live SwiftStop station snapshot and plans the desk shift with a deque, min-heaps,
+    union-find and a queue, then writes a briefing with ready-to-send nudges.'
+  use_icon_as_answer_icon: false
+dependencies: []
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: Hi! I'm the SwiftStop Shift Planner. Send 'Plan my shift' from the station app (it attaches the live
+      snapshot) and I'll tell you who to nudge first, which parcels to watch for return, which roommates can collect together,
+      and what ships today.
+    suggested_questions:
+    - Plan my shift.
+    - Who should I nudge first, and what should I say?
+    - Which pickups can one roommate collect together?
+    - Which gifts must ship today?
+    suggested_questions_after_answer:
+      enabled: false
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    text_to_speech:
+      enabled: false
+  graph:
+    nodes:
+    - id: start_node
+      type: custom
+      position:
+        x: 60
+        y: 282
+      data:
+        type: start
+        title: Start
+        desc: ''
+        variables: []
+    - id: ds_node
+      type: custom
+      position:
+        x: 330
+        y: 282
+      data:
+        type: code
+        title: Shift planner engine
+        desc: Deque nudge plan · min-heap return watchlist · union-find batch pickups · queue couriers · min-heap gifts
+        code_language: python3
+        code: |
+          """planner_core.py — the data-structure engine of Frank's own Dify workflow, "SwiftStop Shift Planner".
+
+          The same `main()` runs in two places:
+            * inside Dify, as the Python code node of dify/swiftstop-shift-planner.yml (pasted in verbatim), and
+            * inside the app, when the AI Copilot talks to DeepSeek directly instead of Dify.
+
+          Input: one text query. The app appends a compact JSON snapshot of the live station after the
+          marker line `### STATION SNAPSHOT ###`. Without a snapshot, a small demo station is used.
+
+          New functions it adds to the system (things the station could not do before):
+            1. Nudge plan        deque: parcels waiting 3+ days go to the FRONT (appendleft), others to the back;
+                                 parcels already nudged today are skipped; a tone is chosen per parcel.
+            2. Return watchlist  min-heap on arrival day: the longest-waiting parcels come out first.
+            3. Batch pickups     union-find on dorm pickup groups: waiting parcels whose dorms are in the same
+                                 group are bundled, so ONE trip by one roommate can collect all of them.
+            4. Courier order     queue: outbound orders are dispatched first-booked, first-sent.
+            5. Gift countdown    min-heap on arrival date: gifts due within 2 days are flagged as ship-today.
+
+          Only the Python standard library is used (json, heapq, collections), as Dify's sandbox requires.
+          """
+          import heapq
+          import json
+          from collections import deque
+
+          MARKER = "### STATION SNAPSHOT ###"
+
+          DEMO = {
+              "day": 20,
+              "parcels": [
+                  {"code": "100001", "name": "Alice Chen", "dorm": "Dorm 1-302", "cell": "A-01", "arrived": 18, "status": "pending"},
+                  {"code": "100002", "name": "Brian Lee", "dorm": "Dorm 2-105", "cell": "A-02", "arrived": 15, "status": "notified"},
+                  {"code": "100004", "name": "Chloe Wang", "dorm": "Dorm 1-508", "cell": "B-01", "arrived": 19, "status": "pending"},
+                  {"code": "100012", "name": "Leo Xu", "dorm": "Dorm 3-201", "cell": "D-03", "arrived": 12, "status": "notified"},
+              ],
+              "groups": [["Dorm 1-302", "Dorm 1-508"], ["Dorm 2-105"], ["Dorm 3-201"]],
+              "nudged_today": [],
+              "send_queue": [{"id": "OUT-001", "recipient": "Ben", "service": "Same-city express · today"}],
+              "gifts": [{"id": "GIFT-001", "recipient": "Ann", "occasion": "Birthday", "days_left": 1}],
+          }
+
+
+          def _parse(query):
+              """Split the user's question from the JSON snapshot. Never raises."""
+              text = query or ""
+              if MARKER in text:
+                  question, _, raw = text.partition(MARKER)
+                  try:
+                      data = json.loads(raw.strip())
+                      if isinstance(data, dict):
+                          return question.strip(), data, "live"
+                  except ValueError:
+                      pass
+                  return question.strip(), DEMO, "demo (snapshot could not be read)"
+              return text.strip(), DEMO, "demo"
+
+
+          class _UnionFind:
+              def __init__(self):
+                  self.parent = {}
+
+              def find(self, x):
+                  self.parent.setdefault(x, x)
+                  while self.parent[x] != x:
+                      self.parent[x] = self.parent[self.parent[x]]  # path compression
+                      x = self.parent[x]
+                  return x
+
+              def union(self, a, b):
+                  ra, rb = self.find(a), self.find(b)
+                  if ra != rb:
+                      self.parent[rb] = ra
+
+
+          def _tone(days):
+              if days >= 5:
+                  return "Gentle"      # long waits: kind, no pressure
+              if days >= 3:
+                  return "Cheerful"
+              return "Playful"
+
+
+          def main(query: str) -> dict:
+              question, data, source = _parse(query)
+              day = int(data.get("day", 0) or 0)
+              waiting = [p for p in data.get("parcels", []) if p.get("status") in ("pending", "notified")]
+              nudged = set(data.get("nudged_today", []))
+
+              # 1. Nudge plan — deque, urgent at the front.
+              plan = deque()
+              oldest_first = sorted((p for p in waiting if p["code"] not in nudged), key=lambda p: int(p.get("arrived", day)))
+              for p in oldest_first:                       # regular reminders join the back, oldest first
+                  days = day - int(p.get("arrived", day))
+                  if days < 3:
+                      plan.append(f"{p['name']} ({p['code']}, {days}d) → {_tone(days)}")
+              for p in reversed(oldest_first):             # urgent ones jump the line; the longest wait ends up in front
+                  days = day - int(p.get("arrived", day))
+                  if days >= 3:
+                      plan.appendleft(f"{p['name']} ({p['code']}, {days}d) → {_tone(days)}")
+              nudge_lines = list(plan)[:8]
+
+              # 2. Return watchlist — min-heap on arrival day.
+              heap = [(int(p.get("arrived", day)), p["code"], p["name"]) for p in waiting]
+              heapq.heapify(heap)
+              watch = []
+              while heap and len(watch) < 3:
+                  arrived, code, name = heapq.heappop(heap)
+                  watch.append(f"{name} ({code}) waiting {day - arrived}d")
+
+              # 3. Batch pickups — union-find on dorm groups.
+              uf = _UnionFind()
+              for group in data.get("groups", []):
+                  for dorm in group[1:]:
+                      uf.union(group[0], dorm)
+              bundles = {}
+              for p in waiting:
+                  bundles.setdefault(uf.find(p.get("dorm", "?")), []).append(p)
+              batch_lines = []
+              for members in bundles.values():
+                  if len(members) >= 2:
+                      names = ", ".join(f"{m['name']} {m['cell']}" for m in members)
+                      batch_lines.append(f"one trip collects {len(members)}: {names}")
+
+              # 4. Courier order — queue, first booked first sent.
+              couriers = deque(data.get("send_queue", []))
+              courier_lines = []
+              while couriers and len(courier_lines) < 5:
+                  o = couriers.popleft()
+                  courier_lines.append(f"{o.get('id')} to {o.get('recipient')} ({o.get('service')})")
+
+              # 5. Gift countdown — min-heap on days left.
+              gheap = [(int(g.get("days_left", 99)), g.get("id", "?"), g.get("recipient", "?"), g.get("occasion", ""))
+                       for g in data.get("gifts", [])]
+              heapq.heapify(gheap)
+              gift_lines = []
+              while gheap and len(gift_lines) < 5:
+                  left, gid, who, occasion = heapq.heappop(gheap)
+                  flag = "SHIP TODAY" if left <= 2 else f"{left} days left"
+                  gift_lines.append(f"{gid} for {who} ({occasion}): {flag}")
+
+              def block(title, lines, empty):
+                  return title + ":\n" + ("\n".join(f"- {line}" for line in lines) if lines else f"- {empty}")
+
+              plan_text = "\n\n".join([
+                  block("Nudges (deque, urgent first)", nudge_lines, "nobody needs a nudge"),
+                  block("Return watchlist (min-heap)", watch, "no parcels waiting"),
+                  block("Batch pickups (union-find)", batch_lines, "no shared-group bundles right now"),
+                  block("Courier dispatch (queue)", courier_lines, "no outbound orders"),
+                  block("Gift countdown (min-heap)", gift_lines, "no gifts scheduled"),
+              ])
+              summary = (f"source={source}; day={day}; waiting={len(waiting)}; nudges={len(nudge_lines)}; "
+                         f"bundles={len(batch_lines)}; couriers={len(courier_lines)}; "
+                         f"gifts_today={sum('SHIP TODAY' in g for g in gift_lines)}")
+              return {"question": question or "Plan my shift.", "summary": summary, "plan": plan_text}
+        variables:
+        - variable: query
+          value_selector:
+          - sys
+          - query
+          value_type: string
+        outputs:
+          question:
+            type: string
+            children: null
+          summary:
+            type: string
+            children: null
+          plan:
+            type: string
+            children: null
+    - id: llm_node
+      type: custom
+      position:
+        x: 600
+        y: 282
+      data:
+        type: llm
+        title: Shift briefing
+        desc: ''
+        model:
+          provider: langgenius/deepseek/deepseek
+          name: deepseek-chat
+          mode: chat
+          completion_params:
+            temperature: 0.3
+        prompt_template:
+        - role: system
+          text: |-
+            You are the SwiftStop Shift Planner, written by Frank for a campus parcel station.
+            A data-structure engine has already planned this shift from the station's snapshot.
+            Engine summary: {{#ds_node.summary#}}
+
+            Engine plan:
+            {{#ds_node.plan#}}
+
+            Write a short shift briefing for the desk staff, in this order:
+            1. Top 3 actions for this shift (one line each).
+            2. Ready-to-send pickup nudges: one short message per parcel in the nudge list, in the listed tone (Gentle = kind and patient, Cheerful = upbeat, Playful = light 'did you forget me?'). Use the first name and the shelf slot; never the phone number.
+            3. Batch pickups: who could collect for whom, and why it saves a trip.
+            4. Couriers and gifts due today.
+            Use ONLY the codes, names, slots and numbers in the engine plan. Never invent parcels, prices or times. If a section is empty, say so in one line. If the summary says source=demo, mention that this is demo data because no live snapshot was attached. Then answer the staff member's question if it asks for something else.
+        - role: user
+          text: '{{#ds_node.question#}}'
+        variables: []
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory:
+          enabled: true
+          window:
+            enabled: true
+            size: 4
+          query_prompt_template: '{{#sys.query#}}'
+    - id: answer_node
+      type: custom
+      position:
+        x: 880
+        y: 282
+      data:
+        type: answer
+        title: Briefing
+        desc: ''
+        answer: '{{#llm_node.text#}}'
+        variables: []
+    edges:
+    - id: start_node-to-ds_node
+      source: start_node
+      sourceHandle: source
+      target: ds_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: start
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: ds_node-to-llm_node
+      source: ds_node
+      sourceHandle: source
+      target: llm_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: code
+        targetType: llm
+        isInIteration: false
+        isInLoop: false
+    - id: llm_node-to-answer_node
+      source: llm_node
+      sourceHandle: source
+      target: answer_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: llm
+        targetType: answer
+        isInIteration: false
+        isInLoop: false
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.6

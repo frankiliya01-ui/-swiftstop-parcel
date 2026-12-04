@@ -12,6 +12,9 @@ import datetime as dt
 
 import streamlit as st
 
+import ai_helper
+import planner_core
+
 import ds_core
 
 ds_core.set_lang("en")
@@ -298,6 +301,23 @@ class StationState:
         self._log(f"Gift {gift['id']} shipped to {gift['recipient']}", "Gift")
         return True, f"{gift['id']} shipped to {gift['recipient']} (earliest arrival date first)"
 
+    def snapshot(self, today: dt.date | None = None) -> dict:
+        """Compact, privacy-safe view of the live station for the Shift Planner workflow (no phone numbers)."""
+        today = today or dt.date.today()
+        waiting = [p for p in self.parcels.values() if p.status in ("pending", "notified")]
+        waiting.sort(key=lambda p: p.arrived)
+        return {
+            "day": self.day,
+            "parcels": [{"code": p.code, "name": p.name, "dorm": p.dorm, "cell": p.cell,
+                         "arrived": p.arrived, "status": p.status} for p in waiting[:40]],
+            "groups": [sorted(members) for members in self.dorm_groups.groups().values()],
+            "nudged_today": [code for code, d in self.nudged.items() if d == self.day],
+            "send_queue": [{"id": o["id"], "recipient": o["recipient"], "service": o["service"]}
+                           for o in self.send_queue.to_list()[:10]],
+            "gifts": [{"id": g["id"], "recipient": g["recipient"], "occasion": g["occasion"],
+                       "days_left": (g["date"] - today).days} for _, g in self.gift_heap.sorted_items()[:10]],
+        }
+
     def enqueue_pickup(self, code: str) -> tuple[bool, str]:
         p = self.parcels.get(code)
         if not p:
@@ -482,7 +502,7 @@ def shelf_html(state: StationState) -> str:
 def sidebar(state: StationState) -> str:
     with st.sidebar:
         ui.sidebar_brand("03", SYSTEM, f"{GROUP} · 11 data structures", ACCENT)
-        pages = ["Station Overview", "Intake & Shelving", "Pickup Queue", "Reminders", "Care & Send", "Search",
+        pages = ["Station Overview", "Intake & Shelving", "Pickup Queue", "Reminders", "Care & Send", "AI Copilot", "Search",
                  "Delivery Route", "Pickup Groups", "Data Structures", "About"]
         page = st.radio("Navigate", pages, label_visibility="collapsed")
         st.markdown("---")
@@ -1034,7 +1054,133 @@ def care_gifts(state: StationState) -> None:
                       [[g["id"], g["recipient"], str(g["date"])] for g in reversed(state.shipped_gifts)])
 
 
+# ---------------------------------------------------------------------------
+# Page: AI Copilot (Dify workflows / DeepSeek)
+# ---------------------------------------------------------------------------
+COPILOT_SUGGESTIONS = [
+    "Write a playful 'did you forget me?' pickup nudge.",
+    "When should I use same-city express instead of standard courier?",
+    "Plan a Mid-Autumn gift for a student in a dorm.",
+    "Turn an angry pickup complaint into a calm reply.",
+]
+PLANNER_SUGGESTIONS = [
+    "Plan my shift.",
+    "Who should I nudge first, and what should I say?",
+    "Which pickups can one roommate collect together?",
+]
+
+
+def ai_session() -> dict:
+    if "g3_ai" not in st.session_state:
+        st.session_state.g3_ai = {"chats": {w: [] for w in ai_helper.WORKFLOWS},
+                                  "cids": {w: "" for w in ai_helper.WORKFLOWS},
+                                  "pasted": {}, "pending": None}
+    return st.session_state.g3_ai
+
+
+def ai_settings(sess: dict) -> dict:
+    """Environment / .env settings, overridden by anything pasted on this page (session only)."""
+    settings = ai_helper.settings_from_env()
+    pasted = sess["pasted"]
+    if pasted.get("dify_base"):
+        settings["dify_base"] = pasted["dify_base"]
+    for w in ai_helper.WORKFLOWS:
+        if pasted.get(f"dify_{w}"):
+            settings["dify_keys"][w] = pasted[f"dify_{w}"]
+    for field in ("deepseek_key", "deepseek_model"):
+        if pasted.get(field):
+            settings[field] = pasted[field]
+    return settings
+
+
+def page_ai(state: StationState) -> None:
+    ui.hero(
+        "GROUP 03 · AI COPILOT",
+        "AI workflows for the parcel desk",
+        "Two Dify workflows: the Care & Send Copilot drafts warm messages and advice; "
+        "my Shift Planner reads the live station and plans the shift with five data structures.",
+        ["Dify Chatflow", "DeepSeek", "Deque", "MinHeap", "Union-find", "Queue"],
+    )
+    sess = ai_session()
+    settings = ai_settings(sess)
+    labels = {cfg["label"]: w for w, cfg in ai_helper.WORKFLOWS.items()}
+    workflow = labels[st.radio("Workflow", list(labels), horizontal=True, key="g3_ai_workflow")]
+    provider = ai_helper.pick_provider(workflow, settings)
+    source = ai_helper.WORKFLOWS[workflow]["source"]
+    if provider == "dify":
+        st.success(f"Connected to Dify · {source} · {settings['dify_base']}")
+    elif provider == "deepseek":
+        st.info(f"Using DeepSeek directly ({settings['deepseek_model']}) with the same prompt as {source}.")
+    else:
+        st.warning("Not connected yet — open Connection settings below. The data-structure preview still works.")
+
+    snapshot = state.snapshot()
+    if workflow == "planner":
+        engine = planner_core.main(ai_helper.snapshot_query("Plan my shift.", snapshot))
+        ui.section("What the workflow's code node computes", engine["summary"])
+        st.code(engine["plan"], language="text")
+        st.caption("This preview runs the same Python as the Dify code node, on the live station data "
+                   "(names, dorms and slots only — no phone numbers are sent).")
+        suggestions = PLANNER_SUGGESTIONS
+    else:
+        suggestions = COPILOT_SUGGESTIONS
+
+    cols = st.columns(len(suggestions))
+    for col, text in zip(cols, suggestions):
+        with col:
+            if st.button(text, key=f"g3_ai_s_{workflow}_{text}", use_container_width=True):
+                sess["pending"] = text
+
+    chat = sess["chats"][workflow]
+    typed = st.chat_input("Ask the workflow…", key=f"g3_ai_input_{workflow}")
+    question = typed or sess.pop("pending", None)
+    sess["pending"] = None
+    if question:
+        with st.spinner("Asking the workflow…"):
+            ok, text, cid, used = ai_helper.ask(workflow, question, settings, chat,
+                                                sess["cids"][workflow], snapshot)
+        chat.append({"role": "user", "content": question})
+        if ok:
+            chat.append({"role": "assistant", "content": text, "via": used})
+            sess["cids"][workflow] = cid
+            state._log(f"AI {ai_helper.WORKFLOWS[workflow]['label']} answered via {used}", "AI")
+        else:
+            chat.append({"role": "error", "content": text})
+
+    if not chat:
+        ui.empty("No messages yet. Tap a suggestion or type a question.")
+    for m in chat:
+        if m["role"] == "error":
+            st.error(m["content"])
+            continue
+        with st.chat_message("user" if m["role"] == "user" else "assistant"):
+            st.markdown(m["content"])
+            if m.get("via"):
+                st.caption(f"via {m['via']}")
+    if chat and st.button("Clear this conversation", key=f"g3_ai_clear_{workflow}"):
+        sess["chats"][workflow] = []
+        sess["cids"][workflow] = ""
+        st.rerun()
+
+    with st.expander("Connection settings"):
+        st.caption("Keys typed here stay in this browser session only and are never saved to disk. "
+                   "For a permanent setup use a .env file or Codespaces secrets.")
+        p = sess["pasted"]
+        p["dify_base"] = st.text_input("Dify API base", value=p.get("dify_base", ""),
+                                       placeholder=settings["dify_base"], key="g3_ai_base")
+        for w, cfg in ai_helper.WORKFLOWS.items():
+            p[f"dify_{w}"] = st.text_input(f"Dify app key · {cfg['label']} ({cfg['dify_key_env']}: "
+                                           f"{ai_helper.mask(settings['dify_keys'][w])})",
+                                           value=p.get(f"dify_{w}", ""), type="password", key=f"g3_ai_key_{w}")
+        p["deepseek_key"] = st.text_input(f"DeepSeek API key (DEEPSEEK_API_KEY: {ai_helper.mask(settings['deepseek_key'])})",
+                                          value=p.get("deepseek_key", ""), type="password", key="g3_ai_ds")
+        p["deepseek_model"] = st.text_input("DeepSeek model", value=p.get("deepseek_model", ""),
+                                            placeholder=settings["deepseek_model"], key="g3_ai_model")
+
+
+
 def main() -> None:
+    ai_helper.load_env_file()
     ui.page_setup(f"{SYSTEM} · {GROUP}", "📦", ACCENT, ACCENT2)
     state = get_state()
     show_flash()
@@ -1049,6 +1195,8 @@ def main() -> None:
         page_remind(state)
     elif page == "Care & Send":
         page_care(state)
+    elif page == "AI Copilot":
+        page_ai(state)
     elif page == "Search":
         page_query(state)
     elif page == "Delivery Route":
