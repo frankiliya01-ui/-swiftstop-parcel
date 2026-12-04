@@ -13,6 +13,7 @@ import datetime as dt
 import streamlit as st
 
 import ai_helper
+import campus_map
 import planner_core
 
 import ds_core
@@ -92,6 +93,12 @@ class StationState:
         self._seed()
         self._build_graph()
         self._build_groups()
+
+    def _seed_orders(self) -> None:
+        # Demo courier orders, each with a campus drop point, so the courier trip shows on first open.
+        for who, dest in [("Ben Liu", "Dorm 3"), ("Cara Wu", "Library"), ("Dan Xu", "Dorm 1")]:
+            self.book_delivery("SwiftStop desk", who, "13800000000", f"{dest}, ZUST campus",
+                               self.SERVICES[0], 1.0, dest)
 
     # -- Seed data ---------------------------------------------------------
     def _seed(self) -> None:
@@ -239,6 +246,21 @@ class StationState:
         self._log(f"Care message sent to {p.name} ({tone.lower()}, {channel})", "Care")
         return True, f"{tone} nudge sent to {p.name} via {channel}"
 
+    def send_planned_nudges(self, plan: list[dict], channel: str = "App notification") -> tuple[bool, str]:
+        """Send every nudge the Shift Planner suggested, each in its planned tone."""
+        if not plan:
+            return False, "The Shift Planner has no nudges to send right now"
+        sent, skipped = [], []
+        for item in plan:
+            ok, _ = self.send_nudge(item["code"], item["tone"], channel)
+            (sent if ok else skipped).append(item["name"])
+        if not sent:
+            return False, "No nudges sent: everyone on the plan was already nudged today"
+        msg = f"Sent {len(sent)} planned nudge{'s' if len(sent) != 1 else ''}: {', '.join(sent)}"
+        if skipped:
+            msg += f" · skipped {len(skipped)} already nudged today"
+        return True, msg
+
     @staticmethod
     def delivery_price(service: str, weight: float) -> float:
         price = 12.0 if service.startswith("Same-city") else 8.0
@@ -247,7 +269,7 @@ class StationState:
         return round(price, 1)
 
     def book_delivery(self, sender: str, recipient: str, phone: str, address: str,
-                      service: str, weight: float) -> tuple[bool, str]:
+                      service: str, weight: float, dest: str | None = None) -> tuple[bool, str]:
         sender, recipient, address = sender.strip(), recipient.strip(), address.strip()
         digits = "".join(ch for ch in phone if ch.isdigit())
         if not sender or not recipient or not address:
@@ -258,11 +280,13 @@ class StationState:
             return False, "Choose a delivery service"
         if not 0.2 <= weight <= 30:
             return False, "Weight must be between 0.2 and 30 kg"
+        if dest is not None and dest not in self.route_graph.nodes():
+            return False, "Choose a campus drop point from the map"
         self.out_seq += 1
         order = {"id": f"OUT-{self.out_seq:03d}", "sender": sender, "recipient": recipient,
                  "phone": digits[:3] + "****" + digits[-4:], "address": address, "service": service,
                  "weight": round(weight, 1), "price": self.delivery_price(service, weight),
-                 "status": "Waiting for courier"}
+                 "dest": dest, "status": "Waiting for courier"}
         self.send_queue.enqueue(order)
         self._log(f"Outbound order {order['id']} created for {recipient}", "Send")
         return True, f"{order['id']} booked · {len(self.send_queue)} waiting for a courier"
@@ -312,8 +336,10 @@ class StationState:
                          "arrived": p.arrived, "status": p.status} for p in waiting[:40]],
             "groups": [sorted(members) for members in self.dorm_groups.groups().values()],
             "nudged_today": [code for code, d in self.nudged.items() if d == self.day],
-            "send_queue": [{"id": o["id"], "recipient": o["recipient"], "service": o["service"]}
-                           for o in self.send_queue.to_list()[:10]],
+            "send_queue": [{"id": o["id"], "recipient": o["recipient"], "service": o["service"],
+                            "dest": o.get("dest")} for o in self.send_queue.to_list()[:10]],
+            "start": "Station",
+            "graph": [[a, b, w] for a, b, w in self.route_graph.edges()],   # closed roads are already removed
             "gifts": [{"id": g["id"], "recipient": g["recipient"], "occasion": g["occasion"],
                        "days_left": (g["date"] - today).days} for _, g in self.gift_heap.sorted_items()[:10]],
         }
@@ -477,6 +503,7 @@ def show_flash() -> None:
 def get_state() -> StationState:
     if "g3_state" not in st.session_state:
         st.session_state.g3_state = StationState()
+        st.session_state.g3_state._seed_orders()     # demo courier orders for the trip map
     return st.session_state.g3_state
 
 
@@ -503,7 +530,7 @@ def sidebar(state: StationState) -> str:
     with st.sidebar:
         ui.sidebar_brand("03", SYSTEM, f"{GROUP} · 11 data structures", ACCENT)
         pages = ["Station Overview", "Intake & Shelving", "Pickup Queue", "Reminders", "Care & Send", "AI Copilot", "Search",
-                 "Delivery Route", "Pickup Groups", "Data Structures", "About"]
+                 "Campus Map", "Delivery Route", "Pickup Groups", "Data Structures", "About"]
         page = st.radio("Navigate", pages, label_visibility="collapsed")
         st.markdown("---")
         ui.sidebar_status([
@@ -776,6 +803,28 @@ def page_query(state: StationState) -> None:
 # ---------------------------------------------------------------------------
 # Delivery route
 # ---------------------------------------------------------------------------
+def page_campus_map(state: StationState) -> None:
+    import streamlit.components.v1 as components
+    ui.section("Campus Map", "A real map of the Xiaoheshan campus with everything the station knows")
+    trip = planner_core.courier_trip(state.snapshot())
+    data = campus_map.map_data(state, trip)
+    waiting = sum(p["count"] for p in data["places"])
+    overdue = sum(1 for p in data["places"] for w in p["waiting"] if w["days"] >= 5)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Parcels waiting", waiting)
+    c2.metric("Waiting 5+ days", overdue)
+    c3.metric("Courier stops", len(trip["stops"]))
+    c4.metric("Closed roads", len(state.closed_roads))
+    if trip["stops"]:
+        st.success("Courier trip: " + data["trip_text"])
+    for stop in trip["unreachable"]:
+        st.warning(f"{stop} is cut off by a closed road. Reopen it on the Delivery Route page.")
+    components.html(campus_map.map_html(data), height=570)
+    st.caption("Tap a pin for its parcels and courier orders. Switch to Satellite at the top right. "
+               "Pins are placed approximately: drag a pin onto the right building and its position appears in the popup. "
+               "Road minutes come from the delivery graph.")
+
+
 def page_route(state: StationState) -> None:
     ui.hero("DELIVERY", "Delivery Route",
             "The station, dorms, and cafeteria form a weighted graph; Dijkstra finds the shortest walking route.",
@@ -995,15 +1044,18 @@ def care_send(state: StationState) -> None:
             address = st.text_input("Delivery address", placeholder="campus / city address")
             service = st.selectbox("Service", list(state.SERVICES))
             weight = st.number_input("Weight (kg)", min_value=0.2, max_value=30.0, value=1.0, step=0.2)
+            drops = [n for n in state.route_graph.nodes() if n != "Station"]
+            dest = st.selectbox("Campus drop point (for the courier trip)", drops,
+                                index=drops.index("Dorm 1") if "Dorm 1" in drops else 0)
         st.markdown(f"**Estimated price:** ¥{state.delivery_price(service, weight):.1f}")
         if st.form_submit_button("Book this delivery", type="primary"):
-            flash(*state.book_delivery(sender, recipient, phone, address, service, weight))
+            flash(*state.book_delivery(sender, recipient, phone, address, service, weight, dest))
     st.markdown(f"#### Waiting for a courier · {len(state.send_queue)}")
     waiting = state.send_queue.to_list()
     if waiting:
-        ui.table_view(["Order", "To", "Service", "Weight", "Price", "Status"],
-                      [[o["id"], o["recipient"], o["service"], f"{o['weight']} kg", f"¥{o['price']:.1f}", o["status"]]
-                       for o in waiting])
+        ui.table_view(["Order", "To", "Drop point", "Service", "Weight", "Price", "Status"],
+                      [[o["id"], o["recipient"], o.get("dest") or "—", o["service"], f"{o['weight']} kg",
+                        f"¥{o['price']:.1f}", o["status"]] for o in waiting])
         if st.button(f"Assign courier to {waiting[0]['id']}", key="g3_dispatch_btn", use_container_width=True):
             flash(*state.dispatch_next_order())
     else:
@@ -1121,6 +1173,25 @@ def page_ai(state: StationState) -> None:
         st.code(engine["plan"], language="text")
         st.caption("This preview runs the same Python as the Dify code node, on the live station data "
                    "(names, dorms and slots only — no phone numbers are sent).")
+
+        plan = planner_core.nudge_plan(snapshot)
+        if plan:
+            if st.button(f"Send these {len(plan)} nudges", key="g3_ai_send_nudges", type="primary",
+                         use_container_width=True):
+                flash(*state.send_planned_nudges(plan))
+            st.caption("Sends each planned nudge in its tone through Care & Send. The hash table stops repeats today.")
+
+        trip = planner_core.courier_trip(snapshot)
+        ui.section("Courier trip on the campus map", "Graph + Dijkstra: one trip, nearest drop point next")
+        if trip["stops"]:
+            st.success(" → ".join([trip["start"]] + trip["stops"]) + f" · {trip['total']:g} min in total")
+        elif not trip["unreachable"]:
+            st.info("No courier orders yet. Book one in Care & Send → Send a Parcel and pick a campus drop point.")
+        for stop in trip["unreachable"]:
+            st.warning(f"{stop} cannot be reached: a closed road cuts it off (see Delivery Route)")
+        st.markdown(ui.graph_html(state.route_graph.nodes(), state.route_graph.edges(),
+                                  highlight_nodes=[trip["start"]] + trip["stops"], path=trip["path"]),
+                    unsafe_allow_html=True)
         suggestions = PLANNER_SUGGESTIONS
     else:
         suggestions = COPILOT_SUGGESTIONS
@@ -1199,6 +1270,8 @@ def main() -> None:
         page_ai(state)
     elif page == "Search":
         page_query(state)
+    elif page == "Campus Map":
+        page_campus_map(state)
     elif page == "Delivery Route":
         page_route(state)
     elif page == "Pickup Groups":

@@ -5,7 +5,7 @@ Two workflows, two ways to reach each one:
   workflow   what it is                                         Dify app key variable
   --------   ------------------------------------------------   ---------------------
   copilot    teacher's Care & Send Copilot (dify/parcel.yml)    DIFY_PARCEL_KEY
-  planner    Frank's own Shift Planner (dify/swiftstop-shift-   DIFY_PLANNER_KEY
+  planner    my own Shift Planner (dify/swiftstop-shift-   DIFY_PLANNER_KEY
              planner.yml) — reads the LIVE station snapshot
 
   provider   how it is reached
@@ -43,7 +43,7 @@ COPILOT_PROMPT = (
 )
 
 PLANNER_PROMPT = (
-    "You are the SwiftStop Shift Planner, written by Frank for a campus parcel station.\n"
+    "You are the SwiftStop Shift Planner for a campus parcel station.\n"
     "A data-structure engine has already planned this shift from the station's snapshot.\n"
     "Engine summary: {summary}\n\nEngine plan:\n{plan}\n\n"
     "Write a short shift briefing for the desk staff, in this order:\n"
@@ -53,6 +53,7 @@ PLANNER_PROMPT = (
     "name and the shelf slot; never the phone number.\n"
     "3. Batch pickups: who could collect for whom, and why it saves a trip.\n"
     "4. Couriers and gifts due today.\n"
+    "5. The courier trip: the stop order and total minutes; name any stop a closed road cuts off.\n"
     "Use ONLY the codes, names, slots and numbers in the engine plan. Never invent parcels, prices or times. "
     "If a section is empty, say so in one line. Then answer the staff member's question if it asks for "
     "something else."
@@ -66,7 +67,7 @@ WORKFLOWS = {
     },
     "planner": {
         "label": "Shift Planner (my workflow)",
-        "source": "dify/swiftstop-shift-planner.yml (Frank's workflow)",
+        "source": "dify/swiftstop-shift-planner.yml (my workflow)",
         "dify_key_env": "DIFY_PLANNER_KEY",
     },
 }
