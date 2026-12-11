@@ -1,6 +1,6 @@
 # Version 4 · Test report
 
-Command: `python3 -m pytest -q` → **139 passed** (no failures, no skips).
+Command: `python3 -m pytest -q` → **148 passed** (no failures, no skips).
 
 | Test file | Version | Tests | Result |
 |---|---|---|---|
@@ -12,9 +12,9 @@ Command: `python3 -m pytest -q` → **139 passed** (no failures, no skips).
 | tests/test_trip.py | V2/V3 | 8 | pass |
 | tests/test_campus_map.py | V2/V3 | 4 | pass |
 | tests/test_ai.py | V3 | 28 | pass |
-| **tests/test_v4_cedar.py** | **V4** | **44** | **pass** |
+| **tests/test_v4_cedar.py** | **V4** | **53** | **pass** |
 
-Every page (6 new + all earlier pages) was also rendered by a smoke test with no errors.
+Every page (10 new + all earlier pages + the public board view) was also rendered by a smoke test with no errors.
 
 ## Test plan coverage (the four areas the brief asks for)
 
@@ -71,3 +71,12 @@ Every page (6 new + all earlier pages) was also rendered by a smoke test with no
 - test_new_parcel_joins_version4_after_intake — PASS
 - test_trust_metrics_report_fairness_not_only_throughput — PASS
 - test_simulated_services_follow_their_interfaces — PASS
+- test_simulator_is_repeatable_and_v4_charges_far_fewer_people — PASS
+- test_simulator_fee_never_above_cap — PASS
+- test_heat_map_blocks_sunny_lockers_in_the_afternoon_only — PASS
+- test_working_sensor_beats_the_estimate_and_broken_one_does_not — PASS
+- test_new_parcels_avoid_hot_lockers — PASS
+- test_public_board_has_no_personal_data — PASS
+- test_fee_facts_need_the_right_pin_and_hide_the_phone — PASS
+- test_local_answer_states_the_real_fee_in_both_languages — PASS
+- test_ai_prompt_is_grounded_on_the_facts — PASS

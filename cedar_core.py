@@ -588,10 +588,11 @@ def build_lockers(rows: int = 4, per_row: int = 10) -> list[Locker]:
     return [Locker(f"L{r}{c:02d}", r, accessible=(r == 1)) for r in range(1, rows + 1) for c in range(1, per_row + 1)]
 
 
-def assign_locker(lockers: list[Locker], step_free: bool) -> Locker | None:
+def assign_locker(lockers: list[Locker], step_free: bool, blocked: set | None = None) -> Locker | None:
     """Step-free residents get a bottom-row locker first. Everyone else uses upper rows first,
-    so bottom lockers stay free for the people who need them."""
-    free = [lk for lk in lockers if lk.parcel is None and lk.status == "ok"]
+    so bottom lockers stay free for the people who need them. Lockers in `blocked` (too hot) are skipped."""
+    blocked = blocked or set()
+    free = [lk for lk in lockers if lk.parcel is None and lk.status == "ok" and lk.id not in blocked]
     if step_free:
         free.sort(key=lambda lk: (not lk.accessible, lk.id))
     else:
@@ -681,6 +682,7 @@ class CedarOps:
         self.minute = 0                          # minutes into today's shift
         self.hour = 9
         self.help_mode = False
+        self.outside_c = 28.0                    # today's weather (heat map)
         self.sensors: dict[str, Sensor] = {}
         self._seed()
 
@@ -851,7 +853,7 @@ class CedarOps:
             if self.locker_of.get(p.code) is None:
                 r = self.residents.setdefault(p.name, Resident(p.name))
                 self.planner.schedule(p.code, p.arrived, send_hour=self._send_hour(r))
-                lk = assign_locker(self.lockers, r.step_free)
+                lk = assign_locker(self.lockers, r.step_free, self.hot_lockers())
                 if lk:
                     lk.parcel = p.code
                     self.locker_of.put(p.code, lk.id)
@@ -861,3 +863,219 @@ class CedarOps:
                 p = self.station.parcels.get(lk.parcel)
                 if p is None or p.status not in ("pending", "notified"):
                     lk.parcel = None
+
+
+# ---------------------------------------------------------------------------------------------
+# 11. Policy simulator — old 3-day rule vs Version 4, on simulated residents
+# ---------------------------------------------------------------------------------------------
+import random as _random
+
+OLD_RULE = {"free_days": 3, "redelivery_fee": 8.0}   # assumption: the story gives no amount; change it here
+
+SIM_GROUPS = {   # share of residents, pickup-day distribution, and what is special about the group
+    "Day worker": {"share": 0.45, "pickup": [(0, .35), (1, .25), (2, .18), (3, .12), (4, .06), (5, .04)],
+                   "sms_fail": 0.02, "concession": False, "extend": 0.3},
+    "Night shift": {"share": 0.20, "pickup": [(1, .10), (2, .15), (3, .20), (4, .20), (5, .20), (6, .10), (7, .05)],
+                    "sms_fail": 0.02, "concession": False, "extend": 0.6},
+    "SMS never arrives": {"share": 0.08, "pickup": [(3, .15), (4, .20), (5, .20), (6, .20), (8, .15), (10, .10)],
+                          "sms_fail": 1.0, "concession": False, "extend": 0.0},
+    "Low income": {"share": 0.12, "pickup": [(0, .25), (1, .20), (2, .20), (3, .15), (4, .10), (6, .10)],
+                   "sms_fail": 0.02, "concession": True, "extend": 0.3},
+    "Older / no app": {"share": 0.15, "pickup": [(1, .15), (2, .20), (3, .20), (4, .20), (5, .15), (7, .10)],
+                       "sms_fail": 0.0, "concession": False, "extend": 0.2},
+}
+
+
+def _draw(rng: _random.Random, dist: list) -> int:
+    x, acc = rng.random(), 0.0
+    for value, p in dist:
+        acc += p
+        if x <= acc:
+            return value
+    return dist[-1][0]
+
+
+def simulate_policies(n: int = 1000, seed: int = 7) -> dict:
+    """Run n simulated residents through both rules. Same random seed = same answer every time."""
+    rng = _random.Random(seed)
+    groups = {g: {"n": 0, "old_charged": 0, "old_fees": 0.0, "old_returned": 0,
+                  "new_charged": 0, "new_fees": 0.0, "new_returned": 0} for g in SIM_GROUPS}
+    names = list(SIM_GROUPS)
+    weights = [SIM_GROUPS[g]["share"] for g in names]
+    for _ in range(n):
+        g = rng.choices(names, weights)[0]
+        cfg, row = SIM_GROUPS[g], groups[g]
+        day = _draw(rng, cfg["pickup"])
+        row["n"] += 1
+        if day > OLD_RULE["free_days"]:                       # old: courier takes it back on day 4
+            row["old_charged"] += 1
+            row["old_fees"] += OLD_RULE["redelivery_fee"]
+            row["old_returned"] += 1
+        delivered = sum(1 for off, _k in REMINDER_PLAN if off <= day and rng.random() >= cfg["sms_fail"])
+        ext = 1 if day > POLICY["free_days"] + POLICY["grace_days"] and rng.random() < cfg["extend"] else 0
+        info = pickup_policy(day, delivered, ext, cfg["concession"])
+        if info["fee"] > 0:
+            row["new_charged"] += 1
+            row["new_fees"] += info["fee"]
+        if info["stage"] == "return":
+            row["new_returned"] += 1
+    total = {k: sum(r[k] for r in groups.values()) for k in next(iter(groups.values()))}
+    return {"groups": groups, "total": total, "n": n, "seed": seed}
+
+
+# ---------------------------------------------------------------------------------------------
+# 12. Heat-risk map — estimate how hot each locker gets; block the dangerous ones
+# ---------------------------------------------------------------------------------------------
+SUN_COLUMNS = {7, 8, 9, 10}      # the west end of the row gets the afternoon sun (adjust on site)
+HEAT_CAUTION_C = 30.0
+
+
+def locker_temp(lk: Locker, hour: int, outside_c: float, sensors: dict | None = None, minute: int = 0) -> tuple[float, str]:
+    """Estimated air temperature inside one locker, and where the number came from.
+    A working sensor wins; otherwise an estimate from the weather, the hour and the sun side."""
+    for s in (sensors or {}).values():
+        if s.kind == "Temperature" and s.locker == lk.id and sensor_state(s, minute) == "ok" and s.value is not None:
+            return float(s.value), "sensor"
+    col = int(lk.id[2:])
+    if col in SUN_COLUMNS and 13 <= hour <= 18:
+        gain = 15.0 if hour in (15, 16) else 12.0
+    elif col in SUN_COLUMNS and 10 <= hour < 13:
+        gain = 5.0
+    else:
+        gain = 0.0                                   # shaded side follows the air temperature
+    if lk.row == 4:
+        gain += 1.5                                  # top row sits under the roof
+    return round(outside_c + gain, 1), "estimate"
+
+
+def heat_level(temp_c: float) -> str:
+    return "danger" if temp_c >= HOT_C else ("caution" if temp_c >= HEAT_CAUTION_C else "safe")
+
+
+def heat_map(lockers: list[Locker], hour: int, outside_c: float, sensors: dict | None = None, minute: int = 0) -> list[dict]:
+    out = []
+    for lk in lockers:
+        t, src = locker_temp(lk, hour, outside_c, sensors, minute)
+        out.append({"id": lk.id, "row": lk.row, "temp": t, "source": src, "level": heat_level(t),
+                    "parcel": lk.parcel, "status": lk.status})
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# 13. Public trust board — what residents see from the QR code (aggregates only, no names)
+# ---------------------------------------------------------------------------------------------
+CHANGES_SINCE_INCIDENT = [
+    ("Lockers are for parcels only — live animals refused at intake", "快递柜只放包裹——收件时拒收活体动物"),
+    ("Suspected animal or person: 3 people paged at once, emergency call after 3 minutes",
+     "疑似柜内有动物或人：同时呼叫3人，3分钟无人响应即报警"),
+    ("Hot lockers are blocked on sunny afternoons", "晴天下午过热的柜门自动停用"),
+    ("3 free days + 2 grace days + 1 free extension; fee capped at ¥5", "3天免费 + 2天宽限 + 1次免费延期；费用封顶5元"),
+    ("No fee unless 2 reminders really reached you", "至少2次提醒送达，才可能收费"),
+    ("Disputes answered within 2 days", "申诉2天内答复"),
+    ("Pickup without the app: SMS code, paper slip or counter help", "不用App也能取件：短信码、纸条或柜台协助"),
+]
+
+
+def public_board(ops: "CedarOps") -> dict:
+    sensors = list(ops.sensors.values())
+    open_ev = ops.safety.open_events()
+    resolved = [e for e in ops.safety.all() if e.status == "resolved"][-3:]
+    ok, done = ops.disputes.within_target()
+    hot = ops.hot_lockers()
+    fees = [ops.fee_for(p.code) for p in ops.station.pending()]
+    return {
+        "station": "Offline — counter pickup with code + PIN" if not ops.offline.online else "Open — lockers 24/7",
+        "sensors_ok": sum(1 for s in sensors if sensor_state(s, ops.minute) == "ok"),
+        "sensors_total": len(sensors),
+        "camera": "Working" if not ops.camera_down() else "Under repair — extra checks in place",
+        "safety_open": len(open_ev),
+        "safety_worst": ("critical" if any(e.severity == "critical" for e in open_ev)
+                         else ("warning" if open_ev else "none")),
+        "recent_resolved": [e.kind.replace("_", " ") for e in resolved],
+        "hot_lockers_blocked": len(hot),
+        "fees_charged": round(sum(f["fee"] for f in fees), 2),
+        "fees_waived": round(sum(f["raw_fee"] - f["fee"] for f in fees), 2),
+        "disputes_on_time": f"{ok}/{done}" if done else "no disputes yet",
+        "changes": CHANGES_SINCE_INCIDENT,
+        "help": "Counter 08:00–20:00 · Emergency: call the number on the locker sign / 110",
+    }
+
+
+# ---------------------------------------------------------------------------------------------
+# 14. "Why was I charged?" — facts for one parcel, behind code + PIN
+# ---------------------------------------------------------------------------------------------
+def fee_facts(ops: "CedarOps", code: str, pin: str) -> dict | None:
+    """Only the parcel's owner (who has the code and the PIN from the SMS/slip) can see these facts.
+    No phone number, no locker neighbours, first name only."""
+    code, pin = (code or "").strip(), (pin or "").strip()
+    p = ops.station.parcels.get(code)
+    if p is None or pin != OfflineMode.pin_for(code):
+        return None
+    info = ops.fee_for(code) if p.status in ("pending", "notified") else None
+    used = ops.extensions.get(code, 0) or 0
+    d = ops.disputes.open_for(code)
+    return {
+        "first_name": p.name.split()[0], "code": code, "status": p.status,
+        "days_waiting": ops.station.day - p.arrived,
+        "stage": info["stage"] if info else p.status, "fee": info["fee"] if info else 0.0,
+        "reason": info["reason"] if info else "This parcel is no longer waiting",
+        "fee_could_start_after_days": (info["fee_starts_day"] - 1) if info else None,
+        "fee_cap": POLICY["fee_cap"],
+        "reminders": [{"day_after_arrival": n["day"] - p.arrived, "kind": n["kind"], "channel": n["channel"],
+                       "reached_you": n["delivered"]} for n in ops.planner.notices(code)],
+        "extension_available": used < POLICY["max_extensions"] and info is not None,
+        "dispute_open": d is not None,
+    }
+
+
+def answer_locally(facts: dict, question: str, zh: bool = False) -> str:
+    """The no-AI answer: always correct because it only reads the facts."""
+    reached = sum(1 for r in facts["reminders"] if r["reached_you"])
+    if zh:
+        lines = [f"{facts['first_name']}，您的包裹 {facts['code']} 已等待 {facts['days_waiting']} 天。",
+                 f"当前费用：¥{facts['fee']:g}（上限 ¥{facts['fee_cap']:g}）。",
+                 f"共有 {reached} 次提醒成功送达您。"]
+        if facts["fee"] == 0:
+            lines.append("目前不收费。")
+        if facts["extension_available"]:
+            lines.append("您还可以免费延期一次（3天）。")
+        lines.append("如有疑问，可在柜台或应用中申诉，申诉期间费用冻结。")
+        return "".join(lines)
+    lines = [f"Hi {facts['first_name']}, parcel {facts['code']} has waited {facts['days_waiting']} days.",
+             f"Current fee: ¥{facts['fee']:g} (the cap is ¥{facts['fee_cap']:g}). Why: {facts['reason']}.",
+             f"{reached} reminder(s) reached you."]
+    if facts["extension_available"]:
+        lines.append("You can still use one free 3-day extension.")
+    lines.append("You can dispute any fee at the counter or in the app; the fee is frozen while we look at it.")
+    return " ".join(lines)
+
+
+def fee_question_prompt(facts: dict, question: str, zh: bool) -> str:
+    """Grounded prompt for the AI: it may only explain these facts, never change them."""
+    return ("You help residents of a parcel station understand their pickup fee. Answer ONLY from the facts below. "
+            "Do not invent numbers, dates, promises or exceptions. If the facts do not answer the question, say so "
+            "and suggest asking at the counter. Be short and kind. Answer in "
+            + ("simplified Chinese" if zh else "English") + ".\n\nFACTS (JSON):\n"
+            + json.dumps(facts, ensure_ascii=False) + "\n\nQUESTION: " + question.strip()[:300])
+
+
+def _set_weather(self, hour: int, outside_c: float) -> None:
+    """New weather / time: temperature sensors that work report the estimated locker temperature."""
+    self.hour, self.outside_c = int(hour), float(outside_c)
+    for s in self.sensors.values():
+        if s.kind == "Temperature" and not s.fault and s.locker:
+            lk = self.locker(s.locker)
+            if lk:
+                s.value, _ = locker_temp(lk, self.hour, self.outside_c)   # estimate without the sensor
+
+
+CedarOps.set_weather = _set_weather
+
+
+def _hot_lockers(self) -> set:
+    """Lockers too hot right now (danger level): no new parcels go in."""
+    return {h["id"] for h in heat_map(self.lockers, self.hour, self.outside_c, self.sensors, self.minute)
+            if h["level"] == "danger"}
+
+
+CedarOps.hot_lockers = _hot_lockers

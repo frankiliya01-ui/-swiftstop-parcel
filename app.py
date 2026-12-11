@@ -1257,6 +1257,13 @@ def main() -> None:
     ai_helper.load_env_file()
     ui.page_setup(f"{SYSTEM} · {GROUP}", "📦", ACCENT, ACCENT2)
     state = get_state()
+    try:
+        board_only = str(st.query_params.get("board", "")) == "1"
+    except Exception:
+        board_only = False
+    if board_only:                       # residents scanning the QR code see only the public board
+        v4_pages.render_board_only(state)
+        return
     show_flash()
     page = sidebar(state)
     if page == "Station Overview":

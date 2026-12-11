@@ -11,16 +11,16 @@ Files/modules kept:     ds_core.py (all 11 data structures, unchanged)
                         campus_map.py, ui.py, check.py, requirements.txt
                         all 95 regression tests
 
-Files/modules changed:  app.py — 4 small edits: import v4_pages; 6 "V4 ·" pages added to the menu;
+Files/modules changed:  app.py — 5 small edits: import v4_pages; 10 "V4 ·" pages added to the menu; ?board=1 opens the public board;
                         the "Advance one day" button also runs Version 4 reminders and dispute
                         timers; a "missing" parcel status for theft.
-                        README.md — Version 4 section.
+                        README.md — Version 4 section. requirements.txt — segno (QR code, optional).
 
 Files/modules added:    cedar_core.py      policy, reminders, disputes, safety, evidence, offline,
                                            accessibility, privacy, trust metrics, CedarOps
-                        v4_pages.py        the 6 Version 4 screens
+                        v4_pages.py        the 10 Version 4 screens + public board view
                         v4_interfaces.py   interfaces + simulated hardware/services
-                        tests/test_v4_cedar.py (44 tests)
+                        tests/test_v4_cedar.py (53 tests)
                         docs/V4-CEDAR-STREET.md, docs/V4-BASELINE-DELTA.md,
                         docs/V4-TEST-REPORT.md, docs/V4-DEMO-SCRIPT.md
 
@@ -37,6 +37,6 @@ Why:                    The story's harm came from a fixed 3-day rule, no disput
 Starter code:           The brief's Parcel, Locker, SafetyEvent and pickup_policy appear in
                         app.Parcel and cedar_core.Locker / SafetyEvent / pickup_policy.
 
-Regression evidence:    python3 -m pytest -q  →  139 passed (95 from Versions 1–3, 44 new)
+Regression evidence:    python3 -m pytest -q  →  148 passed (95 from Versions 1–3, 53 new)
                         python3 check.py      →  self-check passed
 ```

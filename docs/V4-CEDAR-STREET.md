@@ -37,7 +37,8 @@ real hardware (simulated behind interfaces, see `v4_interfaces.py`).
 | Privacy | `PRIVACY_RULES`, `view_footage()` | Access log |
 | Trust metrics | `trust_metrics()` | — |
 | Everything joined to the station | `cedar_core.CedarOps` | Composition (no rewrite of Version 3) |
-| Screens | `v4_pages.py`: 6 new pages | — |
+| Screens | `v4_pages.py`: 10 new pages + a public board view | — |
+| Policy simulator, heat map, public board, fee helper | `simulate_policies()`, `heat_map()`, `public_board()`, `fee_facts()` | Seeded random, grid, aggregates |
 | Hardware and outside services | `v4_interfaces.py` | Protocols + simulated classes |
 
 ## 3. Requirements and acceptance tests
@@ -68,6 +69,10 @@ Each requirement has at least one automated test in `tests/test_v4_cedar.py`.
 | R20 | Step-free lockers kept for people who need them | `test_step_free_resident_gets_bottom_row_and_others_keep_it_free` |
 | R21 | Footage viewing needs a role and reason, and is logged; notices name nobody | `test_footage_needs_role_and_reason_and_is_logged`, `test_community_notice_has_no_names` |
 | R22 | Earlier features still work | 95 regression tests from Versions 1–3 |
+| R23 | The policy is measurably fairer than the old rule | `test_simulator_is_repeatable_and_v4_charges_far_fewer_people` |
+| R24 | Hot lockers take no new parcels; a working sensor beats the estimate | `test_heat_map_blocks_sunny_lockers_in_the_afternoon_only`, `test_new_parcels_avoid_hot_lockers` |
+| R25 | The public board shows no personal data | `test_public_board_has_no_personal_data` |
+| R26 | Fee facts need code + PIN; AI answers only from facts | `test_fee_facts_need_the_right_pin_and_hide_the_phone`, `test_ai_prompt_is_grounded_on_the_facts` |
 
 ## 4. Pickup, fee and grace policy (Question 1)
 
@@ -176,20 +181,29 @@ The **Trust Metrics** page reports:
 
 Throughput (parcels per day) is still on the Station Overview, but it is no longer the only number.
 
-## 12. Where AI is used (and where it is not)
+## 12. Standout features
 
-The AI Copilot only **drafts wording**, for example polishing a dispute reply. The rules decide fees and
+| Feature | Page | What it proves |
+|---|---|---|
+| **Policy simulator** | V4 · Policy Simulator | 1,000 simulated residents (day workers, night shift, SMS never arrives, low income, older/no app) go through the old 3-day rule and Version 4. With seed 7: the old rule charges **288 people ¥2,304**; Version 4 charges **25 people ¥36**, and nobody whose SMS failed or who has a hardship waiver pays. Same seed gives the same result, so the numbers can be checked. |
+| **Heat-risk map** | V4 · Heat Map | Each locker's temperature is estimated from the weather, the hour and the sun side (a working sensor's reading wins). Lockers at 35°C or more are blocked for new parcels, and parcels already inside are flagged to move. It protects parcels; it is never a reason to think a locker is safe for a living being. |
+| **Public trust board** | V4 · Public Board, or the app link with `?board=1` | What residents see from a QR code on the station sign: safety status, sensors, hot lockers blocked, fees charged vs waived, disputes on time, and what changed since the incident, in English or 中文. Aggregates only, no names (tested). |
+| **"Why was I charged?" helper** | V4 · Ask About My Fee | A resident enters the pickup code + PIN and asks in English or 中文. The answer is built from the real fee facts. With an AI key, the Copilot rewrites it in friendly words, but its prompt allows **only** those facts, so it cannot invent numbers or promise refunds. Without a key, the rule-based answer is shown. |
+
+## 13. Where AI is used (and where it is not)
+
+The AI Copilot only **drafts wording**: polishing a dispute reply, and explaining a fee to a resident from grounded facts. The rules decide fees and
 outcomes, and a person sends the message. With no key, the rule-based draft is used (the Version 3 no-key
 fallback is kept). AI never decides safety actions.
 
-## 13. How to run Version 4
+## 14. How to run Version 4
 
 Same as before:
 
 ```bash
 pip install -r requirements.txt
 python3 -m streamlit run app.py
-python3 -m pytest -q        # 139 tests
+python3 -m pytest -q        # 148 tests
 ```
 
-The six Version 4 pages are at the top of the menu (they start with "V4 ·").
+The ten Version 4 pages are at the top of the menu (they start with "V4 ·").

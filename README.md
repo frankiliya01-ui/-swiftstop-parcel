@@ -9,8 +9,8 @@ the 11 course data structures.
 ## Version 4 · The Locker on Cedar Street (Story 3)
 
 Version 4 adds a fair pickup policy, disputes, a safety desk (prohibited contents, sensors, emergency
-procedure), theft/vandalism/outage handling, accessibility and privacy rules, and trust metrics. The six new
-pages start with **"V4 ·"** in the menu. Read `docs/V4-CEDAR-STREET.md` (design),
+procedure), theft/vandalism/outage handling, accessibility and privacy rules, and trust metrics. The ten new
+pages start with **"V4 ·"** in the menu. Open the app link with `?board=1` for the residents' public board. Read `docs/V4-CEDAR-STREET.md` (design),
 `docs/V4-BASELINE-DELTA.md` (what was kept/changed), `docs/V4-TEST-REPORT.md` and `docs/V4-DEMO-SCRIPT.md`.
 
 ## Run it

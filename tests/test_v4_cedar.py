@@ -3,6 +3,7 @@
 Grouped by the four areas the brief asks to test: late pickup, lost connectivity, false alarms,
 community conflict — plus safety escalation, prohibited contents, accessibility and privacy.
 """
+import json
 import os
 import sys
 
@@ -323,3 +324,80 @@ def test_simulated_services_follow_their_interfaces():
     assert plat.file_report({"event": "S-001"}) == "CASE-0001" and plat.sync([{"a": 1}]) == 1
     pager = vi.SimOnCallPager(answering=set())
     assert not pager.page("Attendant on duty", "CRITICAL")
+
+
+# ---------------------------------------------------------------- standout features
+def test_simulator_is_repeatable_and_v4_charges_far_fewer_people():
+    a, b = cc.simulate_policies(1000, 7), cc.simulate_policies(1000, 7)
+    assert a == b                                                   # same seed, same answer
+    t = a["total"]
+    assert t["n"] == 1000 and t["new_charged"] < t["old_charged"] / 5
+    assert a["groups"]["SMS never arrives"]["new_charged"] == 0      # no warning, no fee
+    assert a["groups"]["Low income"]["new_fees"] == 0               # hardship waiver
+
+
+def test_simulator_fee_never_above_cap():
+    r = cc.simulate_policies(2000, 3)
+    for g in r["groups"].values():
+        if g["new_charged"]:
+            assert g["new_fees"] / g["new_charged"] <= cc.POLICY["fee_cap"]
+
+
+def test_heat_map_blocks_sunny_lockers_in_the_afternoon_only():
+    o = ops()
+    o.set_weather(15, 33)
+    hot = o.hot_lockers()
+    assert hot and all(int(lid[2:]) in cc.SUN_COLUMNS for lid in hot)
+    o.set_weather(9, 33)
+    assert o.hot_lockers() == set()
+
+
+def test_working_sensor_beats_the_estimate_and_broken_one_does_not():
+    o = ops()
+    o.set_weather(9, 20)
+    lk = o.locker("L105")
+    o.sensors["T-L105"].value = 40.0
+    assert cc.locker_temp(lk, 9, 20, o.sensors, o.minute) == (40.0, "sensor")
+    o.sensors["T-L105"].fault = True
+    assert cc.locker_temp(lk, 9, 20, o.sensors, o.minute)[1] == "estimate"
+
+
+def test_new_parcels_avoid_hot_lockers():
+    o = ops()
+    o.set_weather(15, 35)
+    hot = o.hot_lockers()
+    o.station.add_parcel("Ava Patel", "139****7788", "Dorm 2-302", "ZTO", 1.0)
+    o.sync()
+    code = next(p.code for p in o.station.pending() if p.name == "Ava Patel")
+    assert o.locker_of.get(code) not in hot
+
+
+def test_public_board_has_no_personal_data():
+    o = ops()
+    o.safety.report_living_being("L105", 0, "resident", True)
+    text = json.dumps(cc.public_board(o), ensure_ascii=False)
+    for p in o.station.parcels.values():
+        assert p.name not in text and p.name.split()[0] not in text and p.phone not in text
+    assert cc.public_board(o)["safety_worst"] == "critical"
+
+
+def test_fee_facts_need_the_right_pin_and_hide_the_phone():
+    o = ops()
+    assert cc.fee_facts(o, "100012", "0000" if cc.OfflineMode.pin_for("100012") != "0000" else "1111") is None
+    f = cc.fee_facts(o, "100012", cc.OfflineMode.pin_for("100012"))
+    assert f["first_name"] == "Leo" and "phone" not in json.dumps(f)
+    assert f["fee"] == 3 and f["extension_available"]
+
+
+def test_local_answer_states_the_real_fee_in_both_languages():
+    o = ops()
+    f = cc.fee_facts(o, "100011", cc.OfflineMode.pin_for("100011"))     # Karen: SMS never arrived
+    assert "¥0" in cc.answer_locally(f, "why?") and "0 reminder" in cc.answer_locally(f, "why?")
+    assert "¥0" in cc.answer_locally(f, "为什么？", zh=True)
+
+
+def test_ai_prompt_is_grounded_on_the_facts():
+    o = ops()
+    f = cc.fee_facts(o, "100012", cc.OfflineMode.pin_for("100012"))
+    prompt = cc.fee_question_prompt(f, "Can you cancel my fee?", zh=False)
+    assert "ONLY from the facts" in prompt and '"fee": 3.0' in prompt and "Do not invent" in prompt

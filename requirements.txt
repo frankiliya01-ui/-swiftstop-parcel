@@ -1,1 +1,2 @@
 streamlit>=1.36,<2.0
+segno>=1.6        # QR code on the V4 Public Board (optional)

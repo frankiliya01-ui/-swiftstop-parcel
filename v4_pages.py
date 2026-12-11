@@ -9,8 +9,9 @@ import ai_helper
 import cedar_core as cc
 import ui
 
-V4_PAGES = ["V4 · Fair Pickup", "V4 · Disputes", "V4 · Safety Desk", "V4 · Incidents & Offline",
-            "V4 · Access & Privacy", "V4 · Trust Metrics"]
+V4_PAGES = ["V4 · Fair Pickup", "V4 · Ask About My Fee", "V4 · Disputes", "V4 · Safety Desk", "V4 · Heat Map",
+            "V4 · Incidents & Offline", "V4 · Access & Privacy", "V4 · Trust Metrics", "V4 · Policy Simulator",
+            "V4 · Public Board"]
 
 
 def flash(ok: bool, msg: str) -> None:
@@ -36,6 +37,10 @@ def render(page: str, state) -> None:
         "V4 · Incidents & Offline": page_incidents,
         "V4 · Access & Privacy": page_access,
         "V4 · Trust Metrics": page_metrics,
+        "V4 · Ask About My Fee": page_ask,
+        "V4 · Heat Map": page_heat,
+        "V4 · Policy Simulator": page_sim,
+        "V4 · Public Board": page_board,
     }[page](ops)
 
 
@@ -432,3 +437,192 @@ def page_metrics(ops: cc.CedarOps) -> None:
         ("Sensors reporting", "Everyone — unknown is not safe", "All sensors OK; faults fixed within a day"),
         ("Open safety events", "Attendant (not left alone with a problem)", "0 at the end of every shift"),
     ])
+
+
+# ---------------------------------------------------------------------------------------------
+def page_ask(ops: cc.CedarOps) -> None:
+    ui.hero("VERSION 4 · ASK ABOUT MY FEE", "“Why was I charged?” — answered in English or 中文",
+            "A resident types the pickup code and the PIN from their SMS or paper slip, then asks in their own words. "
+            "The answer comes from the real fee rules for that parcel. The AI only explains the facts; it cannot "
+            "change a fee or make a promise. With no AI key, a rule-based answer is used.",
+            ["fee_facts()", "Grounded AI prompt", "Code + PIN privacy", "No-key fallback"])
+    with st.form("v4_ask"):
+        c1, c2, c3 = st.columns([1, 1, 1])
+        code = c1.text_input("Pickup code", "100012", key="v4_ask_code")
+        pin = c2.text_input("PIN (on your SMS / slip)", cc.OfflineMode.pin_for("100012"), key="v4_ask_pin")
+        lang = c3.selectbox("Language", ["English", "中文"], key="v4_ask_lang")
+        question = st.text_input("Your question", "I work nights. Why do I have to pay, and what can I do?",
+                                 key="v4_ask_q")
+        use_ai = st.checkbox("Use the AI Copilot for a friendlier answer (if connected)", True, key="v4_ask_ai")
+        go = st.form_submit_button("Ask", type="primary", use_container_width=True)
+    st.caption("Demo PINs are on the printed offline sheet (V4 · Incidents & Offline). A wrong PIN shows nothing.")
+    if not go:
+        return
+    facts = cc.fee_facts(ops, code, pin)
+    if facts is None:
+        st.error("Code and PIN do not match. For your privacy we cannot show anything without both.")
+        return
+    zh = lang == "中文"
+    local = cc.answer_locally(facts, question, zh)
+    answer, source = local, "rules (no AI)"
+    if use_ai:
+        settings = ai_helper.settings_from_env()
+        pasted = st.session_state.get("g3_ai", {}).get("pasted", {}) if isinstance(st.session_state.get("g3_ai"), dict) else {}
+        if pasted.get("dify_copilot"):
+            settings["dify_keys"]["copilot"] = pasted["dify_copilot"]
+        if pasted.get("deepseek_key"):
+            settings["deepseek_key"] = pasted["deepseek_key"]
+        if ai_helper.pick_provider("copilot", settings):
+            ok, text, _cid, used = ai_helper.ask("copilot", cc.fee_question_prompt(facts, question, zh), settings, [], "", None)
+            if ok and text.strip():
+                answer, source = text, f"AI ({used}), grounded on the facts below"
+    st.success(answer)
+    st.caption(f"Answer source: {source}")
+    with st.expander("The facts the answer is based on (what the AI is allowed to see)"):
+        st.json(facts)
+
+
+# ---------------------------------------------------------------------------------------------
+HEAT_COLOR = {"safe": "#14532d", "caution": "#92400e", "danger": "#991b1b"}
+
+
+def page_heat(ops: cc.CedarOps) -> None:
+    ui.hero("VERSION 4 · HEAT MAP", "Hot lockers are blocked before anything can go wrong",
+            "Each locker's temperature is estimated from the weather, the time and which side gets the afternoon sun. "
+            "Where a temperature sensor works, its reading is used instead. Lockers at 35°C or more take no new parcels.",
+            ["heat_map()", "Sensor-or-estimate", "assign_locker(blocked=…)"])
+    c1, c2 = st.columns(2)
+    hour = c1.slider("Time of day", 6, 22, int(ops.hour), key="v4_heat_hour")
+    temp = c2.slider("Outside temperature (°C)", 0, 42, int(ops.outside_c), key="v4_heat_temp")
+    if hour != ops.hour or temp != ops.outside_c:
+        ops.set_weather(hour, temp)
+    hm = cc.heat_map(ops.lockers, ops.hour, ops.outside_c, ops.sensors, ops.minute)
+    danger = [h for h in hm if h["level"] == "danger"]
+    at_risk = [h for h in danger if h["parcel"]]
+    ui.kpis([
+        {"label": "Lockers blocked (≥35°C)", "value": len(danger), "accent": True},
+        {"label": "Caution (30–35°C)", "value": sum(h["level"] == "caution" for h in hm)},
+        {"label": "Parcels inside hot lockers", "value": len(at_risk)},
+        {"label": "Hottest locker", "value": f"{max(h['temp'] for h in hm):.0f}°C"},
+    ])
+    rows = []
+    for r in range(4, 0, -1):
+        cells = []
+        for h in [x for x in hm if x["row"] == r]:
+            mark = "📡" if h["source"] == "sensor" else ""
+            box = "📦" if h["parcel"] else ""
+            cells.append(f"<div title='{h['id']}' style='flex:1;min-width:44px;height:50px;margin:2px;border-radius:6px;"
+                         f"background:{HEAT_COLOR[h['level']]};color:#f8fafc;font-size:11px;display:flex;"
+                         f"flex-direction:column;align-items:center;justify-content:center'>"
+                         f"<b>{h['id']}</b>{h['temp']:.0f}°{mark}{box}</div>")
+        rows.append(f"<div style='display:flex'>{''.join(cells)}</div>")
+    st.markdown("<div style='padding:6px'>" + "".join(rows) + "<div style='color:#94a3b8;font-size:12px;margin-top:6px'>"
+                "Green safe · amber caution · red blocked · 📡 real sensor reading · 📦 has a parcel. "
+                "Columns 7–10 get the afternoon sun.</div></div>", unsafe_allow_html=True)
+    if at_risk:
+        ui.section("Action now", "Parcels sitting in hot lockers")
+        ui.table_view(["Locker", "Temp", "Parcel", "Action"],
+                      [(h["id"], f"{h['temp']:.0f}°C", h["parcel"],
+                        "Move to the counter if heat-sensitive (food, medicine, batteries); tell the resident")
+                       for h in at_risk])
+    st.warning("The heat map protects parcels and catches danger earlier. It is NOT a reason to think a locker is safe "
+               "for a living being — no locker ever is.")
+
+
+# ---------------------------------------------------------------------------------------------
+def page_sim(ops: cc.CedarOps) -> None:
+    ui.hero("VERSION 4 · POLICY SIMULATOR", "Old 3-day rule vs Version 4, on 1,000 simulated residents",
+            "The same simulated residents (day workers, night shift, people whose SMS never arrives, low income, older "
+            "residents without the app) go through both rules. This shows who the old rule really punished.",
+            ["simulate_policies()", "Seeded random", "pickup_policy()"])
+    c1, c2 = st.columns(2)
+    n = c1.select_slider("Residents to simulate", [200, 500, 1000, 2000, 5000], 1000, key="v4_sim_n")
+    seed = c2.number_input("Random seed (same seed = same result)", 1, 999, 7, key="v4_sim_seed")
+    res = cc.simulate_policies(int(n), int(seed))
+    t = res["total"]
+    ui.kpis([
+        {"label": "Charged — old rule", "value": f"{t['old_charged']} ({t['old_charged'] * 100 // max(1, t['n'])}%)"},
+        {"label": "Charged — Version 4", "value": f"{t['new_charged']} ({t['new_charged'] * 100 // max(1, t['n'])}%)",
+         "accent": True},
+        {"label": "Fees — old rule", "value": f"¥{t['old_fees']:.0f}"},
+        {"label": "Fees — Version 4", "value": f"¥{t['new_fees']:.0f}"},
+    ])
+    ui.section("Who gets charged, by group", "Share of each group that pays anything")
+    rows = []
+    for g, r in res["groups"].items():
+        old = r["old_charged"] * 100 / max(1, r["n"])
+        new = r["new_charged"] * 100 / max(1, r["n"])
+        rows.append((g, r["n"], f"{old:.0f}%", f"{new:.0f}%", f"¥{r['old_fees']:.0f}", f"¥{r['new_fees']:.0f}",
+                     r["old_returned"], r["new_returned"]))
+    ui.table_view(["Group", "People", "Charged (old)", "Charged (V4)", "Fees (old)", "Fees (V4)",
+                   "Sent back (old)", "Sent back (V4)"], rows)
+    ui.bar_view([(f"{g} · old", r["old_charged"] * 100 / max(1, r["n"])) for g, r in res["groups"].items()] +
+                [(f"{g} · V4", r["new_charged"] * 100 / max(1, r["n"])) for g, r in res["groups"].items()], "%")
+    st.caption(f"Assumptions (editable in cedar_core.py): old redelivery fee ¥{cc.OLD_RULE['redelivery_fee']:g} "
+               "(the story gives no amount); pickup-day patterns per group in SIM_GROUPS. "
+               "Night-shift workers use the free extension 60% of the time.")
+
+
+# ---------------------------------------------------------------------------------------------
+def board_html(b: dict, zh: bool) -> str:
+    worst = {"none": ("#14532d", "All clear" if not zh else "一切正常"),
+             "warning": ("#92400e", "Being checked" if not zh else "正在检查"),
+             "critical": ("#991b1b", "Emergency in progress" if not zh else "正在处理紧急情况")}[b["safety_worst"]]
+    changes = "".join(f"<li>{(z if zh else e)}</li>" for e, z in b["changes"])
+    L = (lambda en, cn: cn if zh else en)
+    return f"""
+<div style='font-family:system-ui;color:#e2e8f0;background:#0f172a;border-radius:16px;padding:20px'>
+ <div style='font-size:22px;font-weight:700'>{L("Cedar Street Parcel Station", "雪松街快递站")}</div>
+ <div style='color:#94a3b8;margin-bottom:12px'>{L("Live status · no personal data", "实时状态 · 不含个人信息")}</div>
+ <div style='display:flex;gap:8px;flex-wrap:wrap'>
+  <div style='flex:1;min-width:150px;background:{worst[0]};border-radius:12px;padding:12px'><b>{L("Safety", "安全")}</b><br>{worst[1]}</div>
+  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Station", "站点")}</b><br>{b["station"]}</div>
+  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Sensors", "传感器")}</b><br>{b["sensors_ok"]}/{b["sensors_total"]} {L("reporting", "在线")} · {L("camera", "摄像头")}: {b["camera"]}</div>
+  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Hot lockers blocked", "过热停用柜门")}</b><br>{b["hot_lockers_blocked"]}</div>
+ </div>
+ <div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px'>
+  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Fees charged / waived today", "今日收费 / 减免")}</b><br>¥{b["fees_charged"]:g} / ¥{b["fees_waived"]:g}</div>
+  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Disputes answered on time", "按时答复的申诉")}</b><br>{b["disputes_on_time"]}</div>
+ </div>
+ <div style='margin-top:14px'><b>{L("What we changed", "我们做出的改变")}</b><ul>{changes}</ul></div>
+ <div style='color:#94a3b8'>{L("Help", "帮助")}: {b["help"]}</div>
+</div>"""
+
+
+def qr_svg(url: str) -> str | None:
+    try:
+        import segno  # optional: pip install segno
+        return segno.make(url, error="m").svg_inline(scale=5, dark="#0f172a", light="#ffffff")
+    except Exception:
+        return None
+
+
+def page_board(ops: cc.CedarOps, board_only: bool = False) -> None:
+    if not board_only:
+        ui.hero("VERSION 4 · PUBLIC BOARD", "What residents see when they scan the QR code",
+                "Open, honest, and with no names: safety status, sensors, fairness numbers and what changed since the "
+                "incident. Rebuilding trust means showing the work.",
+                ["public_board()", "Aggregates only", "EN / 中文"])
+    lang = st.radio("Language / 语言", ["English", "中文"], horizontal=True, key="v4_board_lang")
+    st.markdown(board_html(cc.public_board(ops), lang == "中文"), unsafe_allow_html=True)
+    if board_only:
+        return
+    ui.section("QR code for the station sign", "Opens this board without the staff menu")
+    base = ""
+    try:
+        base = str(getattr(st.context, "url", "") or "")
+    except Exception:
+        base = ""
+    url = st.text_input("Board link", (base.split("?")[0] + "?board=1") if base else "https://<your-app-link>/?board=1",
+                        key="v4_board_url")
+    svg = qr_svg(url) if url.startswith("http") and "<" not in url else None
+    if svg:
+        st.markdown(f"<div style='background:#fff;display:inline-block;padding:10px;border-radius:12px'>{svg}</div>",
+                    unsafe_allow_html=True)
+    else:
+        st.info("To draw the QR code, run `pip install segno` in the terminal and reload. The link above works either way.")
+
+
+def render_board_only(state) -> None:
+    """Used when the app is opened with ?board=1 (from the QR code): no staff pages at all."""
+    page_board(get_ops(state), board_only=True)
