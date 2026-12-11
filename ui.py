@@ -35,12 +35,12 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         :root {{
             --accent: {accent};
             --accent2: {accent2};
-            --bg: #070b14;
-            --panel: rgba(17, 24, 39, 0.72);
-            --panel-solid: #111827;
-            --line: rgba(148, 163, 184, 0.18);
-            --text: #e5eef7;
-            --muted: #8fa3b8;
+            --bg: #06100c;
+            --panel: rgba(15, 29, 22, 0.72);
+            --panel-solid: #0f1d16;
+            --line: rgba(150, 180, 165, 0.18);
+            --text: #eaf4ee;
+            --muted: #94b0a1;
             --ok: #34d399;
             --warn: #fbbf24;
             --bad: #fb7185;
@@ -53,7 +53,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
             background:
                 radial-gradient(900px 520px at 12% -8%, {accent}1f, transparent 60%),
                 radial-gradient(820px 480px at 88% 0%, {accent2}1a, transparent 58%),
-                linear-gradient(180deg, #070b14 0%, #080d18 45%, #060a12 100%);
+                linear-gradient(180deg, #06100c 0%, #07130e 45%, #050d09 100%);
             color: var(--text);
         }}
         [data-testid="stHeader"] {{ background: transparent; }}
@@ -62,7 +62,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         .block-container {{ padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1320px; }}
 
         [data-testid="stSidebar"] {{
-            background: linear-gradient(180deg, #0b1220 0%, #080d17 100%);
+            background: linear-gradient(180deg, #0a1812 0%, #07120d 100%);
             border-right: 1px solid var(--line);
         }}
         [data-testid="stSidebar"] .block-container {{ padding-top: 1.1rem; }}
@@ -82,13 +82,13 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
             background:
                 radial-gradient(520px 240px at 92% -20%, {accent}30, transparent 65%),
                 radial-gradient(420px 220px at 8% 120%, {accent2}22, transparent 62%),
-                linear-gradient(135deg, rgba(19, 28, 45, 0.92), rgba(10, 16, 28, 0.88));
+                linear-gradient(135deg, rgba(19, 38, 28, 0.92), rgba(9, 20, 14, 0.88));
             box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
         }}
         .sl-hero::after {{
             content: ""; position: absolute; inset: 0;
-            background-image: linear-gradient(rgba(148,163,184,.05) 1px, transparent 1px),
-                              linear-gradient(90deg, rgba(148,163,184,.05) 1px, transparent 1px);
+            background-image: linear-gradient(rgba(150, 180, 165,.05) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(150, 180, 165,.05) 1px, transparent 1px);
             background-size: 34px 34px;
             mask-image: linear-gradient(180deg, rgba(0,0,0,.6), transparent 80%);
             pointer-events: none;
@@ -110,7 +110,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
             border: 1px solid {accent}33; background: {accent}12; color: var(--accent);
             border-radius: 999px; padding: 5px 11px; font-size: 12px; font-weight: 600;
         }}
-        .sl-chip.muted {{ border-color: var(--line); background: rgba(148,163,184,.08); color: var(--muted); }}
+        .sl-chip.muted {{ border-color: var(--line); background: rgba(150, 180, 165,.08); color: var(--muted); }}
         .sl-chip.warn {{ border-color: #fbbf2440; background: #fbbf2414; color: var(--warn); }}
         .sl-chip.bad {{ border-color: #fb718540; background: #fb718514; color: var(--bad); }}
         .sl-chip.ok {{ border-color: #34d39940; background: #34d39914; color: var(--ok); }}
@@ -118,7 +118,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         .sl-kpis {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 4px 0 20px; }}
         .sl-kpi {{
             border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px;
-            background: linear-gradient(160deg, rgba(23, 33, 51, .85), rgba(12, 18, 30, .78));
+            background: linear-gradient(160deg, rgba(22, 40, 31, .85), rgba(11, 23, 17, .78));
         }}
         .sl-kpi .lab {{ color: var(--muted); font-size: 12px; letter-spacing: .04em; }}
         .sl-kpi .val {{ color: var(--text); font-size: 25px; font-weight: 750; margin-top: 4px;
@@ -136,7 +136,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
 
         .sl-card {{
             border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px;
-            background: linear-gradient(165deg, rgba(20, 29, 46, .8), rgba(11, 17, 29, .75));
+            background: linear-gradient(165deg, rgba(19, 37, 28, .8), rgba(10, 22, 16, .75));
             margin-bottom: 12px;
         }}
         .sl-card.tight {{ padding: 12px 14px; }}
@@ -144,8 +144,8 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         .sl-card p {{ margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.65; }}
 
         .sl-visual {{
-            border: 1px dashed rgba(148,163,184,.22); border-radius: 14px; padding: 14px;
-            background: rgba(8, 13, 23, .55); overflow-x: auto;
+            border: 1px dashed rgba(150, 180, 165,.22); border-radius: 14px; padding: 14px;
+            background: rgba(7, 17, 12, .55); overflow-x: auto;
         }}
         .sl-visual-label {{ color: var(--muted); font-size: 11px; letter-spacing: .08em;
                             text-transform: uppercase; margin-bottom: 9px; }}
@@ -154,7 +154,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         /* 数组 */
         .sl-array {{ display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }}
         .sl-cell {{ min-width: 46px; border: 1px solid var(--line); border-radius: 9px;
-                    background: rgba(30, 41, 59, .55); text-align: center; padding-bottom: 3px; }}
+                    background: rgba(28, 52, 40, .55); text-align: center; padding-bottom: 3px; }}
         .sl-cell .v {{ padding: 8px 8px 2px; font-size: 13px; font-weight: 650; color: var(--text);
                        max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
         .sl-cell .i {{ font-size: 9.5px; color: var(--muted); border-top: 1px solid var(--line);
@@ -174,7 +174,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
 
         /* 栈 */
         .sl-stack {{ display: flex; flex-direction: column-reverse; gap: 5px; align-items: flex-start; }}
-        .sl-stack .item {{ border: 1px solid var(--line); background: rgba(30,41,59,.55);
+        .sl-stack .item {{ border: 1px solid var(--line); background: rgba(28, 52, 40,.55);
                            border-radius: 8px; padding: 6px 12px; min-width: 120px; font-size: 12px; }}
         .sl-stack .item.top {{ border-color: var(--accent); background: {accent}16; color: var(--accent); }}
         .sl-stack .cap {{ color: var(--muted); font-size: 10px; margin-left: 6px; }}
@@ -182,14 +182,14 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         /* 队列 / 双端 */
         .sl-queue {{ display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }}
         .sl-queue .qitem {{ border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
-                            background: rgba(30,41,59,.5); font-size: 12px; }}
+                            background: rgba(28, 52, 40,.5); font-size: 12px; }}
         .sl-queue .qitem.head {{ border-color: var(--accent); color: var(--accent); background: {accent}15; }}
         .sl-queue .qtag {{ color: var(--muted); font-size: 10px; }}
 
         /* 哈希桶 */
         .sl-buckets {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 7px; }}
         .sl-bucket {{ border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px;
-                      background: rgba(30,41,59,.35); min-height: 46px; }}
+                      background: rgba(28, 52, 40,.35); min-height: 46px; }}
         .sl-bucket .b {{ color: var(--muted); font-size: 9.5px; letter-spacing: .05em; }}
         .sl-bucket .kv {{ font-size: 10.5px; color: var(--text); margin-top: 2px; white-space: nowrap;
                           overflow: hidden; text-overflow: ellipsis; }}
@@ -198,7 +198,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         /* 堆 / 树 */
         .sl-levels {{ display: flex; flex-direction: column; gap: 6px; align-items: center; }}
         .sl-level {{ display: flex; gap: 5px; justify-content: center; flex-wrap: nowrap; }}
-        .sl-tnode {{ border: 1px solid var(--line); background: rgba(30,41,59,.55); border-radius: 7px;
+        .sl-tnode {{ border: 1px solid var(--line); background: rgba(28, 52, 40,.55); border-radius: 7px;
                      padding: 5px 7px; font-size: 10.5px; text-align: center; min-width: 34px; }}
         .sl-tnode.root {{ border-color: var(--accent); color: var(--accent); background: {accent}16; }}
         .sl-tnode.null {{ opacity: 0; border: none; background: none; }}
@@ -219,7 +219,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
 
         /* 日志 / 时间线 */
         .sl-log {{ display: flex; flex-direction: column; gap: 0; }}
-        .sl-log .row {{ display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed rgba(148,163,184,.12); }}
+        .sl-log .row {{ display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px dashed rgba(150, 180, 165,.12); }}
         .sl-log .row:last-child {{ border-bottom: none; }}
         .sl-log .t {{ color: var(--muted); font-size: 10.5px; min-width: 62px; padding-top: 2px;
                       font-variant-numeric: tabular-nums; }}
@@ -231,7 +231,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         .sl-table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
         .sl-table th {{ text-align: left; color: var(--muted); font-weight: 600; font-size: 10.5px;
                         letter-spacing: .06em; padding: 7px 8px; border-bottom: 1px solid var(--line); }}
-        .sl-table td {{ padding: 8px; border-bottom: 1px solid rgba(148,163,184,.09); color: var(--text); }}
+        .sl-table td {{ padding: 8px; border-bottom: 1px solid rgba(150, 180, 165,.09); color: var(--text); }}
         .sl-table tr:last-child td {{ border-bottom: none; }}
         .sl-table td.num {{ font-variant-numeric: tabular-nums; }}
 
@@ -239,7 +239,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         .sl-bars {{ display: flex; flex-direction: column; gap: 8px; }}
         .sl-bar .top {{ display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; }}
         .sl-bar .top span:last-child {{ color: var(--muted); }}
-        .sl-bar .track {{ height: 6px; border-radius: 99px; background: rgba(148,163,184,.12); overflow: hidden; }}
+        .sl-bar .track {{ height: 6px; border-radius: 99px; background: rgba(150, 180, 165,.12); overflow: hidden; }}
         .sl-bar .fill {{ height: 100%; border-radius: 99px;
                          background: linear-gradient(90deg, var(--accent), var(--accent2)); }}
 
@@ -252,7 +252,7 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
             border-color: var(--accent); background: {accent}2b; color: #fff;
         }}
         .stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {{
-            background: linear-gradient(120deg, {accent}, {accent2}); color: #06121c; border: none;
+            background: linear-gradient(120deg, {accent}, {accent2}); color: #06150f; border: none;
         }}
         [data-testid="stSidebar"] .stRadio label {{ font-size: 13px; }}
         [data-testid="stSidebar"] .stRadio div[role="radiogroup"] {{ gap: 4px; }}
@@ -268,17 +268,17 @@ def inject_css(accent: str = "#5eead4", accent2: str = "#a78bfa") -> None:
         }}
         [data-testid="stMetricLabel"] {{ color: var(--muted); }}
         [data-testid="stExpander"] {{
-            border: 1px solid var(--line); border-radius: 12px; background: rgba(17,24,39,.45);
+            border: 1px solid var(--line); border-radius: 12px; background: rgba(15, 29, 22,.45);
         }}
         [data-testid="stDataFrame"] {{ border-radius: 12px; overflow: hidden; }}
         .stTextInput input, .stNumberInput input, .stSelectbox div[data-baseweb="select"] > div,
         .stTextArea textarea {{
-            background: rgba(8, 13, 23, .8) !important; border-color: var(--line) !important;
+            background: rgba(7, 17, 12, .8) !important; border-color: var(--line) !important;
             color: var(--text) !important; border-radius: 9px !important;
         }}
         .stSlider [data-baseweb="slider"] {{ padding-top: 4px; }}
         .stAlert {{ border-radius: 12px; }}
-        div[data-testid="stToast"] {{ background: #111827; border: 1px solid var(--line); }}
+        div[data-testid="stToast"] {{ background: #0f1d16; border: 1px solid var(--line); }}
         @media (max-width: 900px) {{
             .sl-kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
             .sl-hero h1 {{ font-size: 26px; }}
@@ -600,7 +600,7 @@ def graph_html(
         x1, y1 = pos[a]
         x2, y2 = pos[b]
         on_path = (a, b) in path_pairs
-        color = "#5eead4" if on_path else "rgba(148,163,184,.30)"
+        color = "#5eead4" if on_path else "rgba(150, 180, 165,.30)"
         dash = "" if on_path else ' stroke-dasharray="3 4"'
         stroke_w = 3.4 if on_path else 1.5
         edge_parts.append(
@@ -610,7 +610,7 @@ def graph_html(
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2
         if w and float(w) != 1.0 and n <= 14:
             edge_parts.append(
-                f'<text x="{mx:.1f}" y="{my:.1f}" fill="#8fa3b8" font-size="9" '
+                f'<text x="{mx:.1f}" y="{my:.1f}" fill="#94b0a1" font-size="9" '
                 f'text-anchor="middle" dy="-3">{esc(_fmt_weight(w))}</text>'
             )
 
@@ -619,11 +619,11 @@ def graph_html(
     for node in nodes:
         x, y = pos[node]
         active = node in hl or node in path
-        fill = "#0f2f33" if active else "#111a2b"
-        stroke = "#5eead4" if node in hl else ("#a78bfa" if node in path else "rgba(148,163,184,.38)")
+        fill = "#3a2412" if active else "#11231a"
+        stroke = "#5eead4" if node in hl else ("#a78bfa" if node in path else "rgba(150, 180, 165,.38)")
         node_parts.append(
             f'<circle cx="{x:.1f}" cy="{y:.1f}" r="17" fill="{fill}" stroke="{stroke}" stroke-width="1.8"/>'
-            f'<text x="{x:.1f}" y="{y:.1f}" fill="{"#5eead4" if active else "#dbe7f3"}" font-size="9.5" '
+            f'<text x="{x:.1f}" y="{y:.1f}" fill="{"#5eead4" if active else "#dcebe2"}" font-size="9.5" '
             f'text-anchor="middle" dy="3.4" font-weight="600">{esc(_trunc(labels.get(node, node) if labels else node, 6))}</text>'
         )
     return (
@@ -677,10 +677,10 @@ def sidebar_brand(mark: str, name: str, tagline: str, accent: str) -> None:
         f"""
         <div style="display:flex;gap:11px;align-items:center;padding:2px 0 14px">
           <div style="width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
-                      background:linear-gradient(135deg,{accent},#a78bfa);color:#06121c;
+                      background:linear-gradient(135deg,{accent},#a78bfa);color:#06150f;
                       font-weight:800;font-size:16px;box-shadow:0 8px 22px {accent}33">{esc(mark)}</div>
           <div><div style="font-weight:750;font-size:15px;letter-spacing:-.01em">{esc(name)}</div>
-          <div style="color:#8fa3b8;font-size:10.5px;margin-top:1px">{esc(tagline)}</div></div>
+          <div style="color:#94b0a1;font-size:10.5px;margin-top:1px">{esc(tagline)}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -689,11 +689,11 @@ def sidebar_brand(mark: str, name: str, tagline: str, accent: str) -> None:
 
 def sidebar_status(items: Sequence[tuple[str, str]]) -> None:
     rows = "".join(
-        f'<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;color:#8fa3b8">'
-        f'<span>{esc(k)}</span><span style="color:#dbe7f3">{esc(v)}</span></div>'
+        f'<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;color:#94b0a1">'
+        f'<span>{esc(k)}</span><span style="color:#dcebe2">{esc(v)}</span></div>'
         for k, v in items
     )
-    st.markdown(f'<div style="border:1px solid rgba(148,163,184,.16);border-radius:10px;padding:8px 10px">{rows}</div>', unsafe_allow_html=True)
+    st.markdown(f'<div style="border:1px solid rgba(150, 180, 165,.16);border-radius:10px;padding:8px 10px">{rows}</div>', unsafe_allow_html=True)
 
 
 __all__ = [

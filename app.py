@@ -27,8 +27,8 @@ ui.set_lang("en")
 
 from ds_core import BST, Deque, DynamicArray, Graph, HashTable, LinkedList, MinHeap, Queue, Stack, Trie, UnionFind
 
-ACCENT = "#38bdf8"
-ACCENT2 = "#fbbf24"
+ACCENT = "#fb923c"      # Version 4 "Cedar" theme: copper
+ACCENT2 = "#4ade80"     # and cedar green
 GROUP = "Group 3"
 SYSTEM = "SwiftStop Parcel"
 SUBTITLE = "Campus Parcel Station Management System"
@@ -569,10 +569,14 @@ def page_dashboard(state: StationState) -> None:
     ui.hero("GROUP 03 · PARCEL", SYSTEM,
             "Intake, shelving, queues, reminders, delivery, and proxy pickup — a parcel station is a small symphony of data structures.",
             ["14 seed parcels", "32 shelf slots", "11 data structures", f"Day {state.day}"])
-    overdue = [p for p in state.pending() if state.is_overdue(p)]
+    ops = v4_pages.get_ops(state)                       # Version 4 pickup stages, not the old 3-day rule
+    fee_rows = ops.fee_rows()
+    grace = [r for r in fee_rows if r["stage"] in ("grace", "extended")]
+    feeing = [r for r in fee_rows if r["stage"] in ("fee", "return")]
     occupied = sum(1 for c in state.cells() if c.code)
     ui.kpis([
-        {"label": "Awaiting pickup", "value": len(state.pending()), "sub": f"{len(overdue)} overdue", "accent": True},
+        {"label": "Awaiting pickup", "value": len(state.pending()),
+         "sub": f"{len(grace)} in grace · {len(feeing)} past grace", "accent": True},
         {"label": "Shelf occupancy", "value": occupied, "unit": "/ 32", "sub": "4 zones × 8 slots"},
         {"label": "Pickup queue", "value": len(state.pick_queue), "sub": "FIFO"},
         {"label": "Intake today", "value": sum(1 for p in state.parcels.values() if p.arrived == state.day), "unit": " parcels"},
@@ -588,11 +592,13 @@ def page_dashboard(state: StationState) -> None:
             (p.code, p.name, p.cell or "-", f"{state.days_waiting(p)} days") for p in oldest
         ])
     with right:
-        ui.section("Overdue alerts", "Anything over 3 days is flagged red; send reminders from the Reminders page")
-        for p in overdue[:6]:
-            st.markdown(f"- **{p.code}** {p.name} · {p.cell} · waiting {state.days_waiting(p)} days")
-        if not overdue:
-            ui.empty("No overdue parcels")
+        ui.section("Pickup stages · Version 4", "Days 0–3 free · 4–5 grace (still free) · then ¥1/day, capped at ¥5")
+        for r in grace + feeing:
+            fee = f"¥{r['fee']:g}" + ("" if r["fee"] or r["stage"] in ("grace", "extended") else " (waived)")
+            st.markdown(f"- **{r['code']}** {r['name']} · {r['locker'] or 'counter'} · {r['days']} days · "
+                        f"{r['stage']} · {fee}")
+        if not grace and not feeing:
+            ui.empty("Every parcel is inside its free period")
         st.markdown("<div style='height:12px'></div>", unsafe_allow_html=True)
         ui.section("Parcel activity", "A singly linked list, appended in chronological order")
         ui.log_view([{"time": f"Day {e['day']}", "text": e["text"], "tag": e.get("tag", "")}
@@ -719,7 +725,10 @@ def page_remind(state: StationState) -> None:
     ui.hero("REMINDERS", "Reminders",
             "Overdue parcels enter from the left as urgent, regular ones queue on the right, and the heap root is always the parcel that has waited longest.",
             ["Deque", "MinHeap", "Queue"])
-    overdue = [p for p in state.pending() if state.is_overdue(p)]
+    ops = v4_pages.get_ops(state)                       # Version 4 pickup stages, not the old 3-day rule
+    fee_rows = ops.fee_rows()
+    grace = [r for r in fee_rows if r["stage"] in ("grace", "extended")]
+    feeing = [r for r in fee_rows if r["stage"] in ("fee", "return")]
     ui.kpis([
         {"label": "Reminder queue", "value": len(state.remind_deque), "accent": True},
         {"label": "Overdue parcels", "value": len(overdue)},

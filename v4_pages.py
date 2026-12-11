@@ -378,16 +378,16 @@ def locker_grid(ops: cc.CedarOps) -> str:
             if lk.status != "ok":
                 bg, txt = "#7f1d1d", "out"
             elif lk.parcel:
-                bg, txt = ("#0e7490" if lk.accessible else "#334155"), lk.parcel[-3:]
+                bg, txt = ("#9a4a14" if lk.accessible else "#1f3a2d"), lk.parcel[-3:]
             else:
-                bg, txt = ("#134e4a" if lk.accessible else "#1e293b"), ""
-            ring = "border:2px solid #5eead4;" if lk.accessible else "border:1px solid #475569;"
+                bg, txt = ("#14532d" if lk.accessible else "#14261d"), ""
+            ring = "border:2px solid #4ade80;" if lk.accessible else "border:1px solid #2f5241;"
             cells.append(f"<div title='{lk.id}' style='flex:1;min-width:44px;height:44px;margin:2px;border-radius:6px;"
-                         f"background:{bg};{ring}color:#e2e8f0;font-size:11px;display:flex;flex-direction:column;"
+                         f"background:{bg};{ring}color:#eaf4ee;font-size:11px;display:flex;flex-direction:column;"
                          f"align-items:center;justify-content:center'><b>{lk.id}</b>{txt}</div>")
         rows.append(f"<div style='display:flex'>{''.join(cells)}</div>")
     return ("<div style='padding:6px'>" + "".join(rows) +
-            "<div style='color:#94a3b8;font-size:12px;margin-top:6px'>Bottom row (teal border) = step-free lockers, "
+            "<div style='color:#94b0a1;font-size:12px;margin-top:6px'>Bottom row (teal border) = step-free lockers, "
             "kept for wheelchair and pram users. Red = out of service.</div></div>")
 
 
@@ -516,7 +516,7 @@ def page_heat(ops: cc.CedarOps) -> None:
                          f"flex-direction:column;align-items:center;justify-content:center'>"
                          f"<b>{h['id']}</b>{h['temp']:.0f}°{mark}{box}</div>")
         rows.append(f"<div style='display:flex'>{''.join(cells)}</div>")
-    st.markdown("<div style='padding:6px'>" + "".join(rows) + "<div style='color:#94a3b8;font-size:12px;margin-top:6px'>"
+    st.markdown("<div style='padding:6px'>" + "".join(rows) + "<div style='color:#94b0a1;font-size:12px;margin-top:6px'>"
                 "Green safe · amber caution · red blocked · 📡 real sensor reading · 📦 has a parcel. "
                 "Columns 7–10 get the afternoon sun.</div></div>", unsafe_allow_html=True)
     if at_risk:
@@ -574,28 +574,28 @@ def board_html(b: dict, zh: bool) -> str:
     changes = "".join(f"<li>{(z if zh else e)}</li>" for e, z in b["changes"])
     L = (lambda en, cn: cn if zh else en)
     return f"""
-<div style='font-family:system-ui;color:#e2e8f0;background:#0f172a;border-radius:16px;padding:20px'>
+<div style='font-family:system-ui;color:#eaf4ee;background:#0b1812;border-radius:16px;padding:20px'>
  <div style='font-size:22px;font-weight:700'>{L("Cedar Street Parcel Station", "雪松街快递站")}</div>
- <div style='color:#94a3b8;margin-bottom:12px'>{L("Live status · no personal data", "实时状态 · 不含个人信息")}</div>
+ <div style='color:#94b0a1;margin-bottom:12px'>{L("Live status · no personal data", "实时状态 · 不含个人信息")}</div>
  <div style='display:flex;gap:8px;flex-wrap:wrap'>
   <div style='flex:1;min-width:150px;background:{worst[0]};border-radius:12px;padding:12px'><b>{L("Safety", "安全")}</b><br>{worst[1]}</div>
-  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Station", "站点")}</b><br>{b["station"]}</div>
-  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Sensors", "传感器")}</b><br>{b["sensors_ok"]}/{b["sensors_total"]} {L("reporting", "在线")} · {L("camera", "摄像头")}: {b["camera"]}</div>
-  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Hot lockers blocked", "过热停用柜门")}</b><br>{b["hot_lockers_blocked"]}</div>
+  <div style='flex:1;min-width:150px;background:#14261d;border-radius:12px;padding:12px'><b>{L("Station", "站点")}</b><br>{b["station"]}</div>
+  <div style='flex:1;min-width:150px;background:#14261d;border-radius:12px;padding:12px'><b>{L("Sensors", "传感器")}</b><br>{b["sensors_ok"]}/{b["sensors_total"]} {L("reporting", "在线")} · {L("camera", "摄像头")}: {b["camera"]}</div>
+  <div style='flex:1;min-width:150px;background:#14261d;border-radius:12px;padding:12px'><b>{L("Hot lockers blocked", "过热停用柜门")}</b><br>{b["hot_lockers_blocked"]}</div>
  </div>
  <div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px'>
-  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Fees charged / waived today", "今日收费 / 减免")}</b><br>¥{b["fees_charged"]:g} / ¥{b["fees_waived"]:g}</div>
-  <div style='flex:1;min-width:150px;background:#1e293b;border-radius:12px;padding:12px'><b>{L("Disputes answered on time", "按时答复的申诉")}</b><br>{b["disputes_on_time"]}</div>
+  <div style='flex:1;min-width:150px;background:#14261d;border-radius:12px;padding:12px'><b>{L("Fees charged / waived today", "今日收费 / 减免")}</b><br>¥{b["fees_charged"]:g} / ¥{b["fees_waived"]:g}</div>
+  <div style='flex:1;min-width:150px;background:#14261d;border-radius:12px;padding:12px'><b>{L("Disputes answered on time", "按时答复的申诉")}</b><br>{b["disputes_on_time"]}</div>
  </div>
  <div style='margin-top:14px'><b>{L("What we changed", "我们做出的改变")}</b><ul>{changes}</ul></div>
- <div style='color:#94a3b8'>{L("Help", "帮助")}: {b["help"]}</div>
+ <div style='color:#94b0a1'>{L("Help", "帮助")}: {b["help"]}</div>
 </div>"""
 
 
 def qr_svg(url: str) -> str | None:
     try:
         import segno  # optional: pip install segno
-        return segno.make(url, error="m").svg_inline(scale=5, dark="#0f172a", light="#ffffff")
+        return segno.make(url, error="m").svg_inline(scale=5, dark="#0b1812", light="#ffffff")
     except Exception:
         return None
 
