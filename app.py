@@ -14,6 +14,7 @@ import streamlit as st
 
 import ai_helper
 import campus_map
+import v4_pages
 import planner_core
 
 import ds_core
@@ -37,6 +38,7 @@ STATUS = {
     "notified": ("Notified", "#fbbf24"),
     "picked": ("Picked", "#34d399"),
     "returned": ("Returned", "#fb7185"),
+    "missing": ("Missing", "#f87171"),
 }
 
 
@@ -529,7 +531,7 @@ def shelf_html(state: StationState) -> str:
 def sidebar(state: StationState) -> str:
     with st.sidebar:
         ui.sidebar_brand("03", SYSTEM, f"{GROUP} · 11 data structures", ACCENT)
-        pages = ["Station Overview", "Intake & Shelving", "Pickup Queue", "Reminders", "Care & Send", "AI Copilot", "Search",
+        pages = ["Station Overview", *v4_pages.V4_PAGES, "Intake & Shelving", "Pickup Queue", "Reminders", "Care & Send", "AI Copilot", "Search",
                  "Campus Map", "Delivery Route", "Pickup Groups", "Data Structures", "About"]
         page = st.radio("Navigate", pages, label_visibility="collapsed")
         st.markdown("---")
@@ -543,7 +545,8 @@ def sidebar(state: StationState) -> str:
         if st.button("Advance one day →", use_container_width=True):
             state.day += 1
             state._log(f"Time advanced to day {state.day}", "Time")
-            st.toast(f"Day {state.day} — remember to clear overdue parcels")
+            sent = v4_pages.get_ops(state).new_day()        # Version 4: due reminders + dispute timers
+            st.toast(f"Day {state.day}: {len(sent)} reminder(s) sent within the no-spam rules")
             st.rerun()
         if st.button("Undo last pickup", use_container_width=True):
             flash(*state.undo_pickup())
@@ -1258,6 +1261,8 @@ def main() -> None:
     page = sidebar(state)
     if page == "Station Overview":
         page_dashboard(state)
+    elif page in v4_pages.V4_PAGES:
+        v4_pages.render(page, state)
     elif page == "Intake & Shelving":
         page_intake(state)
     elif page == "Pickup Queue":

@@ -1,0 +1,192 @@
+version: 0.6.0
+kind: app
+app:
+  name: SwiftStop Care & Send Copilot
+  mode: advanced-chat
+  icon: 📦
+  icon_type: emoji
+  icon_background: '#E8F2FF'
+  description: Warm pickup nudges, same-city delivery choices and holiday gift planning.
+  use_icon_as_answer_icon: false
+dependencies: []
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: Hi! I am the SwiftStop Care & Send Copilot. I can draft a gentle pickup message, compare delivery options,
+      or plan a holiday gift.
+    suggested_questions:
+    - Write a playful 'did you forget me?' pickup nudge.
+    - When should I use same-city express instead of standard courier?
+    - Plan a Mid-Autumn gift for a student in a dorm.
+    - Turn an angry pickup complaint into a calm reply.
+    suggested_questions_after_answer:
+      enabled: false
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    text_to_speech:
+      enabled: false
+  graph:
+    nodes:
+    - id: start_node
+      type: custom
+      position:
+        x: 60
+        y: 282
+      data:
+        type: start
+        title: Start
+        desc: ''
+        variables: []
+    - id: ds_node
+      type: custom
+      position:
+        x: 330
+        y: 282
+      data:
+        type: code
+        title: Data structures
+        desc: Deterministic demo operations for the project
+        code_language: python3
+        code: "import heapq\nfrom collections import deque\n\ndef main(query: str) -> dict:\n    # Hash table: lookup by pickup\
+          \ code\n    parcels = {\n        \"100001\": {\"name\": \"Alice\", \"cell\": \"A-01\", \"wait\": 2},\n        \"\
+          100002\": {\"name\": \"Brian\", \"cell\": \"A-02\", \"wait\": 0},\n        \"100003\": {\"name\": \"Chloe\", \"\
+          cell\": \"A-03\", \"wait\": 1},\n    }\n    lookup = parcels.get(\"100002\")\n\n    # Queue: pickup line\n    pickup\
+          \ = deque([\"100001\", \"100003\", \"100002\"])\n    next_pickup = pickup.popleft()\n\n    # Min-heap: longest wait\
+          \ / overdue first\n    overdue = [(4, \"100001\"), (1, \"100003\"), (7, \"100002\")]\n    heapq.heapify(overdue)\n\
+          \    longest = heapq.heappop(overdue)\n\n    # Graph: shortest delivery route\n    graph = {\n        \"Station\"\
+          : [(\"Locker\", 1), (\"Dorm 1\", 6), (\"Dorm 2\", 8)],\n        \"Locker\": [(\"Cafeteria\", 4)],\n        \"Dorm\
+          \ 1\": [(\"Dorm 2\", 3)],\n        \"Dorm 2\": [(\"Dorm 3\", 4)],\n        \"Dorm 3\": [(\"Dorm 4\", 5)],\n    \
+          \    \"Cafeteria\": [(\"Library\", 3)],\n        \"Library\": [],\n        \"Dorm 4\": [],\n    }\n    distances\
+          \ = {node: float(\"inf\") for node in graph}\n    distances[\"Station\"] = 0\n    queue = [(0, \"Station\")]\n \
+          \   while queue:\n        cost, node = heapq.heappop(queue)\n        if cost != distances[node]:\n            continue\n\
+          \        for neighbor, weight in graph.get(node, []):\n            new_cost = cost + weight\n            if new_cost\
+          \ < distances[neighbor]:\n                distances[neighbor] = new_cost\n                heapq.heappush(queue,\
+          \ (new_cost, neighbor))\n\n    # Trie: recipient prefix search\n    names = [\"Alice Chen\", \"Brian Lee\", \"Chloe\
+          \ Wang\"]\n    prefix_map = {}\n    for full in names:\n        for i in range(1, len(full) + 1):\n            prefix_map.setdefault(full[:i].lower(),\
+          \ []).append(full)\n    matches = prefix_map.get(\"ch\", [])\n\n    summary = (\n        f\"lookup={lookup['name']}\
+          \ at {lookup['cell']}; next_pickup={next_pickup}; \"\n        f\"longest_wait={longest[1]} ({longest[0]} days);\
+          \ route_to_Dorm3={distances.get('Dorm 3')} min; \"\n        f\"prefix_ch={', '.join(matches)}\"\n    )\n    details\
+          \ = (\n        \"The hash table resolves code 100002. The queue pops the next pickup. \"\n        \"The min-heap\
+          \ surfaces the longest-waiting parcel. Dijkstra finds the campus route to Dorm 3. \"\n        \"The trie-style prefix\
+          \ map finds recipients starting with ch. This is demo data, not live parcel data.\"\n    )\n    return {\"summary\"\
+          : summary, \"details\": details}\n"
+        variables:
+        - variable: query
+          value_selector:
+          - sys
+          - query
+          value_type: string
+        outputs:
+          summary:
+            type: string
+            children: null
+          details:
+            type: string
+            children: null
+    - id: llm_node
+      type: custom
+      position:
+        x: 600
+        y: 282
+      data:
+        type: llm
+        title: LLM
+        desc: ''
+        model:
+          provider: langgenius/deepseek/deepseek
+          name: deepseek-chat
+          mode: chat
+          completion_params:
+            temperature: 0.4
+        prompt_template:
+        - role: system
+          text: 'You are the SwiftStop Parcel Care & Send Copilot for a student-built campus parcel station.
+
+            You help with emotional pickup messages, same-city express versus standard courier choices, campus locker drop-off,
+            holiday gift bundles, and calm customer-care replies.
+
+            Use a warm, respectful tone with no guilt or pressure. Offer 2-3 concrete options and a short draft the student
+            can copy.
+
+            Never invent parcel codes, addresses, prices, delivery times, or availability; state which values must be checked
+            in the station system. Do not ask for full phone numbers, addresses, or other personal data.
+
+
+            A deterministic data-structure engine has already run for this turn. Summary: {{#ds_node.summary#}}
+
+            Details: {{#ds_node.details#}}
+
+            Treat this snapshot as the source of truth for the demo data. You may explain the structures, reason over the
+            results, and apply them to the user''s question. Do not invent different live availability, prices, patient data,
+            parcel codes, or routes. If the user asks for live values, say that the project app is the source of live state
+            and this workflow uses a demo snapshot.'
+        - role: user
+          text: '{{#sys.query#}}'
+        variables: []
+        context:
+          enabled: false
+          variable_selector: []
+        vision:
+          enabled: false
+        memory:
+          enabled: true
+          window:
+            enabled: true
+            size: 10
+          query_prompt_template: '{{#sys.query#}}'
+    - id: answer_node
+      type: custom
+      position:
+        x: 880
+        y: 282
+      data:
+        type: answer
+        title: Answer
+        desc: ''
+        answer: '{{#llm_node.text#}}'
+        variables: []
+    edges:
+    - id: start_node-to-ds_node
+      source: start_node
+      sourceHandle: source
+      target: ds_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: start
+        targetType: code
+        isInIteration: false
+        isInLoop: false
+    - id: ds_node-to-llm_node
+      source: ds_node
+      sourceHandle: source
+      target: llm_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: code
+        targetType: llm
+        isInIteration: false
+        isInLoop: false
+    - id: llm_node-to-answer_node
+      source: llm_node
+      sourceHandle: source
+      target: answer_node
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: llm
+        targetType: answer
+        isInIteration: false
+        isInLoop: false
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.6
