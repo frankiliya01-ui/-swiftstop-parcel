@@ -556,8 +556,11 @@ def page_sim(ops: cc.CedarOps) -> None:
                      r["old_returned"], r["new_returned"]))
     ui.table_view(["Group", "People", "Charged (old)", "Charged (V4)", "Fees (old)", "Fees (V4)",
                    "Sent back (old)", "Sent back (V4)"], rows)
-    ui.bar_view([(f"{g} · old", r["old_charged"] * 100 / max(1, r["n"])) for g, r in res["groups"].items()] +
-                [(f"{g} · V4", r["new_charged"] * 100 / max(1, r["n"])) for g, r in res["groups"].items()], "%")
+    bars = []
+    for g, r in res["groups"].items():           # old and V4 side by side for each group
+        bars.append((f"{g} · old rule", round(r["old_charged"] * 100 / max(1, r["n"]))))
+        bars.append((f"{g} · Version 4", round(r["new_charged"] * 100 / max(1, r["n"]))))
+    ui.bar_view(bars, "%")
     st.caption(f"Assumptions (editable in cedar_core.py): old redelivery fee ¥{cc.OLD_RULE['redelivery_fee']:g} "
                "(the story gives no amount); pickup-day patterns per group in SIM_GROUPS. "
                "Night-shift workers use the free extension 60% of the time.")
